@@ -801,7 +801,7 @@ VNA_SHELL_FUNCTION(cmd_data)
   array = sel < 2 ? measured[sel] : cal_data[sel-2];
 
   for (i = 0; i < sweep_points; i++)
-    shell_printf("%f %f" VNA_SHELL_NEWLINE_STR, array[i][0], array[i][1]);
+    shell_printf("%f %f" VNA_SHELL_NEWLINE_STR, ARG_F(array[i][0]), ARG_F(array[i][1]));
   return;
 usage:
   shell_printf("usage: data [array]" VNA_SHELL_NEWLINE_STR);
@@ -1491,8 +1491,8 @@ VNA_SHELL_FUNCTION(cmd_scan)
     } else {
       for (int i = 0; i < points; i++) {
         if (mask & SCAN_MASK_OUT_FREQ ) shell_printf(VNA_FREQ_FMT_STR " ", getFrequency(i));
-        if (mask & SCAN_MASK_OUT_DATA0) shell_printf("%f %f ", measured[0][i][0], measured[0][i][1]);
-        if (mask & SCAN_MASK_OUT_DATA1) shell_printf("%f %f ", measured[1][i][0], measured[1][i][1]);
+        if (mask & SCAN_MASK_OUT_DATA0) shell_printf("%f %f ", ARG_F(measured[0][i][0]), ARG_F(measured[0][i][1]));
+        if (mask & SCAN_MASK_OUT_DATA1) shell_printf("%f %f ", ARG_F(measured[1][i][0]), ARG_F(measured[1][i][1]));
         shell_printf(VNA_SHELL_NEWLINE_STR);
       }
     }

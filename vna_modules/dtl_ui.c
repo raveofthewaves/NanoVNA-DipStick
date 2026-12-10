@@ -298,7 +298,11 @@ static void l_textf(int x, int y, int align, int size, pixel_t fg, pixel_t bg, i
   if (tx + w < x0 + fw) l_fill(tx + w, y, x0 + fw - tx - w, h, bg);
 }
 
-static void l_fmt_mhz(char *b, int n, freq_t f) { plot_printf(b, n, "%.3f MHz", (float)f / 1e6f); }
+#ifndef ARG_F
+#define ARG_F(x) (x)
+#endif
+
+static void l_fmt_mhz(char *b, int n, freq_t f) { plot_printf(b, n, "%.3f MHz", ARG_F((float)f / 1e6f)); }
 
 // Battery, at the right end of the title bar: percent from the cell voltage, on the
 // same scale as the H4 build (3.2 V = 0 %, 4.1 V = 100 %), white on red at 10 % or
@@ -623,7 +627,7 @@ static void l_check_screen(void) {
     l_text(8, 26, 0, 4, C_BAD, C_BG, "No load");
     l_text(8, 70, 0, 1, C_MUTED, C_BG, "Check the coax and connector.");
   } else {
-    if (t_swr < 10.0f) plot_printf(b, sizeof b, "%.2f", t_swr); else strcpy(b, "HIGH");
+    if (t_swr < 10.0f) plot_printf(b, sizeof b, "%.2f", ARG_F(t_swr)); else strcpy(b, "HIGH");
     pixel_t c = l_swr_color(t_swr);
     l_textf(8, 26, 0, 5, c, C_BG, 166, b);
     l_textf(L_W - 8, 28, 2, 2, c, C_BG, 64, t_swr <= 1.5f ? "GOOD" : t_swr <= 2.0f ? "OK" : "HIGH");
@@ -633,9 +637,9 @@ static void l_check_screen(void) {
   int y = 88;
   if (!l_live) l_hline(y - 4, C_LINE);
   if (ok) {
-    plot_printf(b, sizeof b, "%.2f at %.3f", L.res.swr, (float)L.res.f_dip / 1e6f);
+    plot_printf(b, sizeof b, "%.2f at %.3f", ARG_F(L.res.swr), ARG_F((float)L.res.f_dip / 1e6f));
     l_row(y, "BEST SWR", b, C_TEXT); y += 14;
-    plot_printf(b, sizeof b, "%.1f %c j%.1f", t_r, t_x < 0 ? '-' : '+', t_x < 0 ? -t_x : t_x);
+    plot_printf(b, sizeof b, "%.1f %c j%.1f", ARG_F(t_r), t_x < 0 ? '-' : '+', ARG_F(t_x < 0 ? -t_x : t_x));
     l_row(y, "Z AT TARGET", b, C_TEXT); y += 14;
   } else y += 28;
   l_fmt_mhz(b, sizeof b, target);
@@ -655,7 +659,7 @@ static void l_check_screen(void) {
     if (L.res.flags & 0x01)      strcpy(b, "SHORTEN");
     else if (L.res.flags & 0x02) strcpy(b, "LENGTHEN");
     else if (pct < 0.3f)         strcpy(b, "ON TARGET");
-    else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", pct);
+    else plot_printf(b, sizeof b, "%s %.1f%%", ratio < 1.0f ? "SHORTEN" : "LENGTHEN", ARG_F(pct));
     ac = pct < 0.3f && !(L.res.flags & 0x03) ? C_GOOD : C_ACCENT;
     if (L.res.flags & 0x03) sub = "The dip is outside the sweep.";
   } else if (ok) strcpy(b, "NO DIP: dummy load?");
@@ -683,11 +687,11 @@ static void l_tune_screen(void) {
   l_title("TUNE MODE", NULL);
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   if (L.tune_swr > 0 && L.tune_swr < 10.0f) {
-    plot_printf(b, sizeof b, "%.2f", L.tune_swr);
+    plot_printf(b, sizeof b, "%.2f", ARG_F(L.tune_swr));
     l_textf(8, 26, 0, 5, l_swr_color(L.tune_swr), C_BG, 166, b);
   } else l_textf(8, 26, 0, 5, C_BAD, C_BG, 166, "HIGH");
   b[0] = 0;
-  if (L.tune_best > 0) plot_printf(b, sizeof b, "best %.2f", L.tune_best);
+  if (L.tune_best > 0) plot_printf(b, sizeof b, "best %.2f", ARG_F(L.tune_best));
   l_textf(L_W - 8, 32, 2, 1, C_MUTED, C_BG, 70, b);
   int y = 88;
   if (!l_live) l_hline(y - 4, C_LINE);
@@ -696,7 +700,7 @@ static void l_tune_screen(void) {
   l_textf(8, y + 14, 0, 2, C_ACCENT, C_BG, L_W - 16, b); y += 44;
   plot_printf(b, sizeof b, "%u kHz", (unsigned)(l_tune_steps[L.tune_step] / 1000));
   l_row(y, "STEP", b, C_TEXT); y += 14;
-  plot_printf(b, sizeof b, "%.1f %c j%.1f", L.tune_r, L.tune_x < 0 ? '-' : '+', L.tune_x < 0 ? -L.tune_x : L.tune_x);
+  plot_printf(b, sizeof b, "%.1f %c j%.1f", ARG_F(L.tune_r), L.tune_x < 0 ? '-' : '+', ARG_F(L.tune_x < 0 ? -L.tune_x : L.tune_x));
   l_row(y, "IMPEDANCE", b, C_TEXT);
   // Meter: 1 to 3, green to 1.5, yellow to 2
   int mx = 8, my = 200, mw = L_W - 16, mh = 24;
@@ -737,9 +741,9 @@ static void l_chart_screen(void) {
   if (L.have && n > 1) {
     l_curve(gx, gy, gw, gh, 4.0f, grid, gcol, 4, gx + L.marker * (gw - 2) / (n - 1));
     float v = dt_swr_point(L.marker);
-    plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
+    plot_printf(b, sizeof b, "%.3f MHz", ARG_F((float)getFrequency(L.marker) / 1e6f));
     l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
-    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
+    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", ARG_F(v)); else strcpy(b, "SWR HIGH");
     l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
   } else for (int k = 0; k < 4; k++) l_fill(gx, grid[k], gw, 1, gcol[k]);
   l_keys("BAND-", "BANDS", "BAND+", "MENU");
@@ -837,11 +841,11 @@ static void l_smith_screen(void) {
     float gr, gi, r, x;
     dt_point(L.marker, &gr, &gi, &r, &x);
     float v = dt_swr_point(L.marker);
-    plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
+    plot_printf(b, sizeof b, "%.3f MHz", ARG_F((float)getFrequency(L.marker) / 1e6f));
     l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
-    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
+    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", ARG_F(v)); else strcpy(b, "SWR HIGH");
     l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
-    plot_printf(b, sizeof b, "Z %.1f %c j%.1f", r, x < 0 ? '-' : '+', x < 0 ? -x : x);
+    plot_printf(b, sizeof b, "Z %.1f %c j%.1f", ARG_F(r), x < 0 ? '-' : '+', ARG_F(x < 0 ? -x : x));
     l_textf(8, L_BAR_H + 24, 0, 1, C_MUTED, C_BG, 150, b);
   }
   if (!l_live) l_text(L_W - 8, L_BAR_H + 24, 2, 1, C_GOOD, C_BG, "SWR 2:1");   // the green circle
@@ -865,7 +869,7 @@ static void l_cable_screen(void) {
     l_text(8, 58, 0, 1, C_MUTED, C_BG, "Take the antenna or load off.");
   } else {
     float len = 299792458.0f * l_coax[ci].vf * L.cab.delay / 2;
-    plot_printf(b, sizeof b, feet ? "%.1f" : "%.2f", feet ? len * 3.28084f : len);
+    plot_printf(b, sizeof b, feet ? "%.1f" : "%.2f", ARG_F(feet ? len * 3.28084f : len));
     int w = l_text(8, 26, 0, 5, C_TEXT, C_BG, b);
     l_text(14 + w, 56, 0, 2, C_TEXT, C_BG, feet ? "ft" : "m");
     bool sh = L.cab.flags & DT_CABLE_SHORT;
@@ -876,7 +880,7 @@ static void l_cable_screen(void) {
   }
   int y = 150;
   l_hline(y - 6, C_LINE);
-  plot_printf(b, sizeof b, "%s  VF %.2f", l_coax[ci].name, l_coax[ci].vf);
+  plot_printf(b, sizeof b, "%s  VF %.2f", l_coax[ci].name, ARG_F(l_coax[ci].vf));
   l_row(y, "COAX (jog)", b, C_ACCENT);
   l_text(8, y + 18, 0, 1, C_MUTED, C_BG, "Length uses the coax's VF.");
   l_keys("COAX", feet ? "M" : "FT", "MEASURE", "MENU");
@@ -925,7 +929,7 @@ static void l_coax_screen(void) {
   // Results
   l_text(8, 28, 0, 1, C_MUTED, C_BG, "IMPEDANCE (Z0)");
   if (L.cx_z0 > 0) {
-    plot_printf(b, sizeof b, L.cx_z0 < 100 ? "%.1f" : "%.0f", L.cx_z0);
+    plot_printf(b, sizeof b, L.cx_z0 < 100 ? "%.1f" : "%.0f", ARG_F(L.cx_z0));
     int w = l_text(8, 44, 0, 5, C_TEXT, C_BG, b);
     l_text(14 + w, 74, 0, 2, C_TEXT, C_BG, "ohm");
   } else {
@@ -937,13 +941,13 @@ static void l_coax_screen(void) {
   float len = l_cx_len_m();
   if (len > 0 && L.cx.delay > 0) {
     float vf = 2.0f * len / (299792458.0f * L.cx.delay);
-    plot_printf(b, sizeof b, "%.2f", vf);
+    plot_printf(b, sizeof b, "%.2f", ARG_F(vf));
     l_row(y, "VELOCITY FACTOR", b, vf < 0.3f || vf > 1.0f ? C_WARN : C_ACCENT); y += 16;
     plot_printf(b, sizeof b, "%d.%d %s", L.cx_len10 / 10, L.cx_len10 % 10, u);
     l_row(y, "LENGTH (YOURS)", b, C_TEXT); y += 16;
     if (vf < 0.3f || vf > 1.0f) { l_text(8, y + 4, 0, 1, C_WARN, C_BG, "That VF is unlikely: check the length."); y += 18; }
   } else { l_row(y, "VELOCITY FACTOR", "enter a length", C_MUTED); y += 16; }
-  plot_printf(b, sizeof b, "%.1f ns", L.cx.delay * 0.5e9f);
+  plot_printf(b, sizeof b, "%.1f ns", ARG_F(L.cx.delay * 0.5e9f));
   l_row(y, "DELAY (ONE WAY)", b, C_TEXT); y += 24;
   l_text(8, y, 0, 1, C_MUTED, C_BG, "Z0 from open and short: needs no VF.");
   l_text(8, y + 14, 0, 1, C_MUTED, C_BG, "Most coax is 50 or 75 ohm.");
