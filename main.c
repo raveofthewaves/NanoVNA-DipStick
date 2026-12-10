@@ -1159,6 +1159,13 @@ static uint16_t get_sweep_mask(void){
   // sweep 2 channels in any case
   ch_mask|= SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE;
 #endif
+#ifdef __DT_LITE__
+  // Lite's screens use S11 only (measured[0]): leave S21 out, unless a USB
+  // host is connected (PC software may read "data 1"). Lite's calibration
+  // already sweeps CH0 alone (cal_collect), so the H sweeps this way already.
+  if (dt_ui_active() && usbGetDriverStateI(&USBD1) != USB_ACTIVE)
+    ch_mask = SWEEP_CH0_MEASURE;
+#endif
 
 #ifdef __VNA_MEASURE_MODULE__
   // For measure calculations need data

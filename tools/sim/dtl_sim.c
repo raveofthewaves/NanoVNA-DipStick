@@ -240,6 +240,9 @@ static void sim_sweep(void) {
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
     if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
+    // Lite sweeps S11 only (main.c get_sweep_mask): S21 is never measured, so
+    // it is NaN here. A screen that read it would show it, and a fingerprint change.
+    measured[1][i][0] = measured[1][i][1] = NAN;
   }
 }
 static void cal_collect(int type) {
@@ -585,6 +588,9 @@ int main(int argc, char **argv) {
   text_cost("12.34", 5); text_cost("HIGH", 4); text_cost("Antenna Check", 2); text_cost("Free and open source (GPL).", 1);
   { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);
     expect(m, l_missing == 0); }
+  { int nan_ok = 1;                     // and nothing wrote S21 behind the simulator's back
+    for (int i = 0; i < sweep_points; i++) nan_ok &= isnan(measured[1][i][0]) && isnan(measured[1][i][1]);
+    expect("Lite screens never read S21 (it is NaN in every sweep, screens unchanged)", nan_ok); }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
