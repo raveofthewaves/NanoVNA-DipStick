@@ -142,10 +142,12 @@ static l_box_t l_font_box(const dt_font_t *f) {
   for (int i = 0; i < 3; i++) if (!cf[i]) { cf[i] = f; cb[i] = r; break; }
   return r;
 }
+// A string ends at '\0' or '\n' (l_lines draws one line per '\n')
+#define L_END(c) ((c) == 0 || (c) == '\n')
 static const dt_font_t *l_font(int size, const char *s) {
   if (size < 2) return &dt_font_smallb;        // bold: thin 11px text is hard to read on the 2.8" screen
   if (size < 5) return &dt_font_big;
-  for (const char *p = s; *p; p++) {             // huge has digits, '.', '-', H, I only
+  for (const char *p = s; !L_END(*p); p++) {     // huge has digits, '.', '-', H, I only
     const dt_glyph_t *g = l_glyph(&dt_font_huge, (uint8_t)*p);
     if (*p != ' ' && (!g || !g->w)) return &dt_font_big;
   }
@@ -159,10 +161,14 @@ static int l_font_h(int size) {
 }
 static int l_width_f(const dt_font_t *f, const char *s) {
   int w = 0;
-  for (; *s; s++) { const dt_glyph_t *g = l_glyph(f, (uint8_t)*s); if (g) w += g->adv; }
+  for (; !L_END(*s); s++) { const dt_glyph_t *g = l_glyph(f, (uint8_t)*s); if (g) w += g->adv; }
   return w;
 }
+#ifndef L_COUNT
+#define L_COUNT(n) do {} while (0)          // the simulator counts decoded pixels here
+#endif
 #define L_SWAP(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
+#define L_RLE_KEEP 16                         // run-length decoders kept between strips
 // Text at x (align: 0 left, 1 centre, 2 right), y = top of the letters
 static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, const char *s) {
   const dt_font_t *f = l_font(size, s);
@@ -185,13 +191,17 @@ static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, con
     }
     r_fg = fg; r_bg = bg;
   }
+  // Run-length fonts can't jump to a row: each character's decoder (byte,
+  // pixel) carries on from where the last strip stopped
+  uint16_t rle_i[L_RLE_KEEP], rle_pos[L_RLE_KEEP];
+  if (f->rle) for (int k = 0; k < L_RLE_KEEP; k++) rle_i[k] = rle_pos[k] = 0;
   int rows = SPI_BUFFER_SIZE / w;
   for (int r0 = 0; r0 < bx.h; r0 += rows) {
     int rh = bx.h - r0 < rows ? bx.h - r0 : rows;
     pixel_t *buf = spi_buffer;
     for (int i = 0; i < w * rh; i++) buf[i] = bg;
-    int gx = 0;
-    for (const char *p = s; *p; p++) {
+    int gx = 0, k = 0;
+    for (const char *p = s; !L_END(*p); p++, k++) {
       const dt_glyph_t *g = l_glyph(f, (uint8_t)*p);
       if (!g) continue;
       // glyph rows that fall in this strip: strip row r is glyph row (bx.top + r0 + r - yo)
@@ -200,21 +210,39 @@ static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, con
       if (gr1 > g->h) gr1 = g->h;
       if (g->w && gr0 < gr1) {
         const uint8_t *d = f->bits + g->off;
-        int ox = gx + g->xo, oy = g->yo - bx.top - r0, end = gr1 * g->w;
-        // Walk the glyph's pixels in order, keeping row and column as we go
-        // (the H's chip has no divide instruction)
-        int col = 0, row = 0;
-        pixel_t *line = buf + (oy) * w + ox;
-        for (int pos = 0, i = 0; pos < end; ) {
-          int a, n;
-          if (f->rle) { uint8_t v = d[i++]; a = v >> 4; n = (v & 15) + 1; }
-          else { a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4); n = 1; }
-          pos += n;
-          while (n--) {
-            if (a && row >= gr0 && (unsigned)(ox + col) < (unsigned)w && (unsigned)(oy + row) < (unsigned)rh)
-              line[col] = ramp[a];
-            if (++col == g->w) { col = 0; row++; line += w; }
+        int ox = gx + g->xo, oy = g->yo - bx.top - r0, gw = g->w;
+        if (!f->rle) {
+          // 2 pixels a byte: start straight at the first row in the strip
+          for (int row = gr0; row < gr1; row++) {
+            if ((unsigned)(oy + row) >= (unsigned)rh) continue;
+            pixel_t *line = buf + (oy + row) * w + ox;
+            int pos = row * gw;
+            L_COUNT(gw);
+            for (int col = 0; col < gw; col++, pos++) {
+              int a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4);
+              if (a && (unsigned)(ox + col) < (unsigned)w) line[col] = ramp[a];
+            }
           }
+        } else {
+          // Runs: byte = shade << 4 | (length - 1). Walk them in order, keeping
+          // row and column as we go (the H's chip has no divide instruction)
+          bool keep = k < L_RLE_KEEP;
+          int i = keep ? rle_i[k] : 0, pos = keep ? rle_pos[k] : 0, end = gr1 * gw;
+          int row = pos / gw, col = pos - row * gw, si = -1, sp = 0;
+          pixel_t *line = buf + (oy + row) * w + ox;
+          while (pos < end) {
+            uint8_t v = d[i];
+            int a = v >> 4, n = (v & 15) + 1;
+            if (pos + n > end) { si = i; sp = pos; }   // runs on into the next strip: start there again
+            i++; pos += n;
+            L_COUNT(n);
+            while (n--) {
+              if (a && row >= gr0 && (unsigned)(ox + col) < (unsigned)w && (unsigned)(oy + row) < (unsigned)rh)
+                line[col] = ramp[a];
+              if (++col == gw) { col = 0; row++; line += w; }
+            }
+          }
+          if (keep) { rle_i[k] = si >= 0 ? si : i; rle_pos[k] = si >= 0 ? sp : pos; }
         }
       }
       gx += g->adv;
@@ -222,6 +250,15 @@ static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, con
     lcd_bulk(x, y + r0, w, rh);
   }
   return w;
+}
+// Lines of text, one per '\n', each step pixels below the last
+static void l_lines(int x, int y, int size, pixel_t fg, int step, const char *s) {
+  for (;;) {
+    l_text(x, y, 0, size, fg, C_BG, s);
+    while (!L_END(*s)) s++;
+    if (!*s++) return;
+    y += step;
+  }
 }
 static void l_hline(int y, pixel_t c) { l_fill(0, y, L_W, 1, c); }
 // True while redrawing after a sweep: the screen is not cleared first, values are
@@ -278,6 +315,12 @@ static void l_keys(const char *a, const char *b, const char *c, const char *d) {
     l_fill(i * w + 2, L_KEYS_Y + 3, w - 4, L_KEYS_H - 5, i == 3 ? C_ACCENT : C_KEY);
     l_text(i * w + w / 2, L_KEYS_Y + (L_KEYS_H - 10) / 2, 1, 1, i == 3 ? C_BG : C_TEXT, i == 3 ? C_ACCENT : C_KEY, k[i]);
   }
+}
+
+// "Measuring..." where the soft keys are, while a blocking sweep runs
+static void l_busy(void) {
+  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
+  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
 }
 
 static bool l_cal_ok(void) { return (cal_status & CALSTAT_APPLY) != 0; }
@@ -399,8 +442,7 @@ static void l_cal_advance(void) {
 }
 
 static void l_cal_measure(void) {
-  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
-  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
+  l_busy();
   cal_collect(l_cal_type[L.cal_step]);
   L.cal_warn = l_cal_check(L.cal_step);
   if (!L.cal_warn) l_cal_advance();
@@ -411,8 +453,7 @@ static void l_cal_measure(void) {
 // Cable Check: length and far end, from the HF (or VHF) calibration sweep
 //------------------------------------------------------------------------------
 static void l_cable_measure(void) {
-  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
-  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
+  l_busy();
   int s = dt_cal_slot_for(3000000, 28000000);
   if (s < 0) s = dt_cal_slot_for(50000000, 200000000);
   L.cab.flags = 0;
@@ -436,10 +477,6 @@ static void l_cable_measure(void) {
 #define L_CX_SHORTED 5
 static const int16_t l_cx_steps[3] = {1, 10, 100};   // 0.1, 1, 10 ft or m
 
-static void l_busy(void) {
-  l_fill(0, L_KEYS_Y, L_W, L_KEYS_H, C_BG);
-  l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
-}
 static void l_cx_restore(void) {
   if (dt_band >= 0) dt_select_band(dt_band);
   else { int sl = dt_any_cal_slot(); if (sl >= 0) load_properties(sl); }
@@ -525,9 +562,14 @@ static void l_row(int y, const char *label, const char *value, pixel_t vc) {
 // strip by strip instead of the whole graph blinking
 static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *grid, const pixel_t *gcol, int ng, int mark) {
   int n = sweep_points, py = -1;
+  if (n < 2) return;
+  // Point i's column is gx + i * (gw - 2) / (n - 1), stepped with a remainder
+  // instead of divided (no divide instruction on the H's chip)
+  int span = gw - 2, den = n - 1, x = gx, xr = 0;
   for (int i = 0; i < n; i++) {
-    int x = gx + i * (gw - 2) / (n - 1);
-    int xe = i + 1 < n ? gx + (i + 1) * (gw - 2) / (n - 1) : gx + gw;
+    int nx = x, nxr = xr + span;
+    while (nxr >= den) { nxr -= den; nx++; }
+    int xe = i + 1 < n ? nx : gx + gw;
     l_fill(x, gy, xe - x, gh, C_BG);
     for (int k = 0; k < ng; k++) l_fill(x, grid[k], xe - x, 1, gcol[k]);
     if (mark >= x && mark < xe) l_fill(mark, gy, 1, gh, C_TEXT);
@@ -537,6 +579,7 @@ static void l_curve(int gx, int gy, int gw, int gh, float top, const int16_t *gr
     int y0 = py < 0 ? y : (py < y ? py : y), y1 = py < 0 ? y : (py > y ? py : y);
     l_fill(x, y0, 2, y1 - y0 + 2, C_ACCENT);
     py = y;
+    x = nx; xr = nxr;
   }
 }
 
@@ -686,8 +729,7 @@ static void l_cable_screen(void) {
   int ci = L_CFG_COAX % L_COAX_COUNT;
   bool feet = !(L_CFG_FLAGS & L_FLAG_METRES);
   if (!L.cab_done) {
-    l_text(8, 30, 0, 2, C_TEXT, C_BG, "Far end open,");
-    l_text(8, 56, 0, 2, C_TEXT, C_BG, "then MEASURE");
+    l_lines(8, 30, 2, C_TEXT, 26, "Far end open,\nthen MEASURE");
   } else if (!(L.cab.flags & DT_CABLE_VALID) || (L.cab.flags & DT_CABLE_ALIAS)) {
     l_text(8, 30, 0, 2, C_WARN, C_BG, (L.cab.flags & DT_CABLE_ALIAS) ? "Too long" : "No reading");
     l_text(8, 58, 0, 1, C_MUTED, C_BG, (L.cab.flags & DT_CABLE_ALIAS) ? "Too long to measure." : "Calibrate the HF range first.");
@@ -702,8 +744,7 @@ static void l_cable_screen(void) {
     bool sh = L.cab.flags & DT_CABLE_SHORT;
     l_text(8, 86, 0, 2, sh ? C_WARN : C_GOOD, C_BG, sh ? "SHORT" : "OPEN END");
     if (sh) {
-      l_text(8, 112, 0, 1, C_MUTED, C_BG, "Should it be open? Then there's");
-      l_text(8, 124, 0, 1, C_MUTED, C_BG, "a short at this distance.");
+      l_lines(8, 112, 1, C_MUTED, 12, "Should it be open? Then there's\na short at this distance.");
     }
   }
   int y = 150;
@@ -732,10 +773,7 @@ static void l_coax_screen(void) {
     if (st < 10) plot_printf(b, sizeof b, "0.1 %s", u);
     else plot_printf(b, sizeof b, "%d %s", st / 10, u);
     l_row(116, "STEP (TAP TO CHANGE)", b, C_ACCENT);
-    l_text(8, 144, 0, 1, C_TEXT, C_BG, "Enter the length you measured and");
-    l_text(8, 158, 0, 1, C_TEXT, C_BG, "Coax Test works out its velocity");
-    l_text(8, 172, 0, 1, C_TEXT, C_BG, "factor (VF). Leave it at 0 to skip:");
-    l_text(8, 186, 0, 1, C_TEXT, C_BG, "the impedance (Z0) needs no length.");
+    l_lines(8, 144, 1, C_TEXT, 14, "Enter the length you measured and\nCoax Test works out its velocity\nfactor (VF). Leave it at 0 to skip:\nthe impedance (Z0) needs no length.");
     l_keys("MENU", "-", "+", "NEXT");
     return;
   }
@@ -793,8 +831,7 @@ static void l_cal_step_screen(void) {
   l_text(8, 26, 0, 1, C_MUTED, C_BG, b);
   l_text(8, 46, 0, 1, C_TEXT, C_BG, "Attach the");
   l_text(8, 66, 0, 4, C_ACCENT, C_BG, l_cal_part[L.cal_step]);
-  l_text(8, 112, 0, 1, C_MUTED, C_BG, "On PORT 1 (CH0), finger-tight,");
-  l_text(8, 124, 0, 1, C_MUTED, C_BG, "then MEASURE.");
+  l_lines(8, 112, 1, C_MUTED, 12, "On PORT 1 (CH0), finger-tight,\nthen MEASURE.");
   for (int i = 0; i < 3; i++) {
     int y = 148 + i * 26;
     pixel_t c = i < L.cal_step ? C_GOOD : i == L.cal_step ? C_ACCENT : C_MUTED;
@@ -804,8 +841,7 @@ static void l_cal_step_screen(void) {
   if (L.cal_warn) {
     static const char *const looks[5] = {"", "an OPEN", "a SHORT", "a LOAD", "a LOAD"};
     if (L.cal_warn == 4) {
-      l_text(8, 232, 0, 1, C_WARN, C_BG, "The OPEN step read a LOAD:");
-      l_text(8, 244, 0, 1, C_WARN, C_BG, "redo OPEN.");
+      l_lines(8, 232, 1, C_WARN, 12, "The OPEN step read a LOAD:\nredo OPEN.");
     } else {
       plot_printf(b, sizeof b, "That reads like %s.", looks[L.cal_warn]);
       l_text(8, 232, 0, 1, C_WARN, C_BG, b);
@@ -820,14 +856,11 @@ static void l_cal_done_screen(void) {
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   if (L.cal_bad) {
     l_text(8, 30, 0, 3, C_WARN, C_BG, "Not saved");
-    l_text(8, 70, 0, 1, C_TEXT, C_BG, "Flash didn't keep the calibration.");
-    l_text(8, 82, 0, 1, C_TEXT, C_BG, "Try again; if it fails again,");
-    l_text(8, 94, 0, 1, C_TEXT, C_BG, "please open an issue on GitHub.");
+    l_lines(8, 70, 1, C_TEXT, 12, "Flash didn't keep the calibration.\nTry again; if it fails again,\nplease open an issue on GitHub.");
   } else {
     l_text(8, 30, 0, 3, C_GOOD, C_BG, "Calibrated");
     l_text(8, 70, 0, 2, C_TEXT, C_BG, l_cal_ranges[L.cal_range].name);
-    l_text(8, 96, 0, 1, C_MUTED, C_BG, "Every band in this range now");
-    l_text(8, 108, 0, 1, C_MUTED, C_BG, "uses it.");
+    l_lines(8, 96, 1, C_MUTED, 12, "Every band in this range now\nuses it.");
   }
   l_keys("REDO", NULL, NULL, "CHECK");
 }
@@ -838,11 +871,8 @@ static void l_about_screen(void) {
   l_text(8, 28, 0, 3, C_ACCENT, C_BG, "DipStick");
   l_text(8, 62, 0, 2, C_ACCENT, C_BG, "Lite");
   l_text(8, 88, 0, 1, C_TEXT, C_BG, "by Dude Tested   " DT_LITE_VERSION);
-  l_text(8, 110, 0, 1, C_MUTED, C_BG, "Free and open source (GPL).");
-  l_text(8, 122, 0, 1, C_MUTED, C_BG, "Built on NanoVNA-D by DiSlord,");
-  l_text(8, 134, 0, 1, C_MUTED, C_BG, "from the original NanoVNA by edy555.");
-  l_text(8, 156, 0, 1, C_MUTED, C_BG, "github.com/HamRadioDude/");
-  l_text(8, 168, 0, 1, C_MUTED, C_BG, "NanoVNA-DipStick");
+  l_lines(8, 110, 1, C_MUTED, 12, "Free and open source (GPL).\nBuilt on NanoVNA-D by DiSlord,\nfrom the original NanoVNA by edy555.");
+  l_lines(8, 156, 1, C_MUTED, 12, "github.com/HamRadioDude/\nNanoVNA-DipStick");
   if (L.about_taps >= 5) {
     l_fill(12, 196, L_W - 24, 40, C_ACCENT);
     l_text(L_W / 2, 206, 1, 2, C_BG, C_ACCENT, "DUDE APPROVED");

@@ -321,6 +321,8 @@ void dt_at_freq(freq_t f, float *s, float *r, float *x);
 static int dfu_entered;
 static void ui_enter_dfu(void) { dfu_entered++; }
 #include "../../vna_modules/dt_fonts.c"
+static long l_decoded;            // pixels l_text decoded (see L_COUNT in dtl_ui.c)
+#define L_COUNT(n) (l_decoded += (n))
 #include "../../vna_modules/dtl_ui.c"
 #undef main
 
@@ -352,6 +354,36 @@ static void live_check(const char *name) {
   snprintf(m, sizeof m, "%s: sweep redraw matches a full redraw", name); expect(m, memcmp(fb_live, fb, sizeof fb) == 0);
 }
 static void screen(const char *name) { lite_overflow = 0; L.dirty = true; l_render(); shot(name); expect(name, lite_overflow == 0); }
+
+
+// l_text decodes each character pixel about once, however many strips the
+// string takes (the old method decoded every character from its top in every strip)
+static void text_cost(const char *str, int size) {
+  const dt_font_t *f = l_font(size, str);
+  l_box_t bx = l_font_box(f);
+  int w = l_width_f(f, str);
+  if (w > L_W) w = L_W;
+  long area = 0, old = 0, n = 0;
+  int rows = SPI_BUFFER_SIZE / w;
+  for (const char *p = str; *p; p++) { const dt_glyph_t *g = l_glyph(f, (uint8_t)*p); if (g) { area += g->w * g->h; n++; } }
+  for (int r0 = 0; r0 < bx.h; r0 += rows) {
+    int rh = bx.h - r0 < rows ? bx.h - r0 : rows;
+    for (const char *p = str; *p; p++) {
+      const dt_glyph_t *g = l_glyph(f, (uint8_t)*p);
+      if (!g || !g->w) continue;
+      int gr0 = bx.top + r0 - g->yo, gr1 = gr0 + rh;
+      if (gr0 < 0) gr0 = 0;
+      if (gr1 > g->h) gr1 = g->h;
+      if (gr0 < gr1) old += gr1 * g->w;
+    }
+  }
+  l_decoded = 0;
+  l_text(0, 100, 0, size, C_TEXT, C_BG, str);
+  int strips = (bx.h + rows - 1) / rows;
+  char m[128];
+  snprintf(m, sizeof m, "\"%s\" size %d: %ld pixels decoded for %ld (was %ld, %d strips)", str, size, l_decoded, area, old, strips);
+  expect(m, l_decoded <= area + 16 * n * strips && (strips < 2 || l_decoded < old));
+}
 
 int main(int argc, char **argv) {
   printf("DipStick Lite simulator\n");
@@ -482,6 +514,8 @@ int main(int argc, char **argv) {
     expect("no reading: no battery field", l_bat_pct == -1 && l_bat_w == 0 && ink == 0);
     sim_vbat = 3950;
   }
+  printf("8. Text drawing cost\n");
+  text_cost("12.34", 5); text_cost("HIGH", 4); text_cost("Antenna Check", 2); text_cost("Free and open source (GPL).", 1);
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
