@@ -129,7 +129,9 @@ static void update_frequencies(void);
 static int  set_frequency(freq_t freq);
 static void set_frequencies(freq_t start, freq_t stop, uint16_t points);
 DT_HOT static bool sweep(bool break_on_operation, uint16_t ch_mask);
+#ifdef ENABLE_TRANSFORM_COMMAND
 static void transform_domain(uint16_t ch_mask);
+#endif
 
 uint8_t sweep_mode = SWEEP_ENABLE;
 // current sweep point (used for continue sweep if user break)
@@ -301,7 +303,9 @@ static THD_FUNCTION(Thread1, arg)
 //    STOP_PROFILE;
 #endif
 //      START_PROFILE
+#ifdef ENABLE_TRANSFORM_COMMAND   // time domain: not on Lite, which has no way to select it
       if ((props_mode & DOMAIN_MODE) == DOMAIN_TIME) transform_domain(mask);
+#endif
 //      STOP_PROFILE;
       // Prepare draw graphics, cache all lines, mark screen cells for redraw
       request_to_redraw(REDRAW_PLOT);
@@ -332,6 +336,7 @@ toggle_sweep(void)
   sweep_mode ^= SWEEP_ENABLE;
 }
 
+#ifdef ENABLE_TRANSFORM_COMMAND   // time domain: not on Lite
 //
 //  Optimized Kaiser window functions for transform domain
 //
@@ -517,6 +522,8 @@ transform_domain(uint16_t ch_mask)
     for (i = 0; i < 2 * sweep_points; i++) data[i] = tmp[i];
   }
 }
+
+#endif // ENABLE_TRANSFORM_COMMAND
 
 // Shell commands output
 int shell_printf(const char *fmt, ...)
@@ -1163,12 +1170,17 @@ static uint16_t get_sweep_mask(void){
 #endif
   if (cal_status & CALSTAT_APPLY)        ch_mask|= SWEEP_APPLY_CALIBRATION;
   if (cal_status & CALSTAT_INTERPOLATED) ch_mask|= SWEEP_USE_INTERPOLATION;
+#ifndef __DT_LITE__
+  // Lite has no electrical delay or S21 offset: no menu, no USB command, and
+  // no saved slot can hold one, so that maths (sin/cos, exp) is left out.
   if (electrical_delayS11)               ch_mask|= SWEEP_APPLY_EDELAY_S11;
   if (electrical_delayS21)               ch_mask|= SWEEP_APPLY_EDELAY_S21;
   if (s21_offset)                        ch_mask|= SWEEP_APPLY_S21_OFFSET;
+#endif
   return ch_mask;
 }
 
+#ifndef __DT_LITE__
 DT_HOT static void applyEDelay(float w, float data[2]) {
   float s, c;
   float real = data[0];
@@ -1182,6 +1194,7 @@ static void applyOffset(float data[2], float offset){
   data[0]*= offset;
   data[1]*= offset;
 }
+#endif // !__DT_LITE__
 
 #ifdef __VNA_Z_RENORMALIZATION__
 #include "vna_modules/vna_renorm.c"
@@ -1198,7 +1211,9 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   // Blink LED while scanning
   palClearPad(GPIOC, GPIOC_LED);
   int delay = 0;
+#ifndef __DT_LITE__
   float offset = vna_expf(s21_offset * (logf(10.0f) / 20.0f));
+#endif
 //  START_PROFILE;
   lcd_set_background(LCD_SWEEP_LINE_COLOR);
   // Wait some time for stable power
@@ -1263,13 +1278,17 @@ static bool sweep(bool break_on_operation, uint16_t mask)
 #endif
     if (p_sweep < SWEEP_POINTS_MAX){
       if (mask & SWEEP_CH0_MEASURE) {
+#ifndef __DT_LITE__
         if (mask & SWEEP_APPLY_EDELAY_S11) applyEDelay(electrical_delayS11 * frequency, &data[0]); // Apply e-delay
+#endif
         measured[0][p_sweep][0] = data[0];
         measured[0][p_sweep][1] = data[1];
       }
       if (mask & SWEEP_CH1_MEASURE) {
+#ifndef __DT_LITE__
         if (mask & SWEEP_APPLY_EDELAY_S21) applyEDelay(electrical_delayS21 * frequency, &data[2]); // Apply e-delay
         if (mask & SWEEP_APPLY_S21_OFFSET) applyOffset(&data[2], offset);
+#endif
         measured[1][p_sweep][0] = data[2];
         measured[1][p_sweep][1] = data[3];
       }
@@ -1479,9 +1498,11 @@ VNA_SHELL_FUNCTION(cmd_scan)
 #endif
 
   if ((cal_status & CALSTAT_APPLY) && !(mask&SCAN_MASK_NO_CALIBRATION)) sweep_ch|= SWEEP_APPLY_CALIBRATION;
+#ifndef __DT_LITE__
   if (electrical_delayS11          && !(mask&SCAN_MASK_NO_EDELAY     )) sweep_ch|= SWEEP_APPLY_EDELAY_S11;
   if (electrical_delayS21          && !(mask&SCAN_MASK_NO_EDELAY     )) sweep_ch|= SWEEP_APPLY_EDELAY_S21;
   if (s21_offset                   && !(mask&SCAN_MASK_NO_S21OFFS    )) sweep_ch|= SWEEP_APPLY_S21_OFFSET;
+#endif
 
   if (needInterpolate(start, stop, sweep_points))
     sweep_ch|= SWEEP_USE_INTERPOLATION;

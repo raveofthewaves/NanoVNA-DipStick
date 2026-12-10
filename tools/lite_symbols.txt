@@ -56,3 +56,21 @@
 -lcd_drawchar
 -lcd_drawstring
 +dtl_ui_text
+
+# No electrical delay, S21 offset or time-domain transform on Lite: nothing
+# can turn them on, and they pulled in sin/cos, exp, the FFT and its tables
+-vna_sincosf
+-sin_table_512
+-vna_expf
+-bessel_I0_ext
+-kaiser_window_ext
+-transform_domain
+
+# The IF is fixed at 12 kHz in a flash table (nothing builds one at start-up),
+# printf takes float bits (no float-to-double conversions), and the DSP
+# accumulators convert with 32-bit maths (no 64-bit-to-float helpers)
+-generate_DSP_Table
+-__aeabi_f2d
+-__aeabi_d2f
+-__aeabi_l2f
+-__aeabi_dadd
