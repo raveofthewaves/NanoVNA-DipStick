@@ -60,6 +60,11 @@ jobs:
           ./dt_sim_fv2 | tee sim_fv2.log
           grep -q "ALL PASSED" sim_fv2.log
 
+      - name: DipStick Lite fonts are up to date (every character Lite draws is in them)
+        run: |
+          python3 tools/dtlfont.py
+          git diff --exit-code vna_modules/dtl_fonts.c vna_modules/dtl_fonts.h
+
       - name: Run the DipStick Lite simulator tests
         working-directory: tools/sim
         run: |

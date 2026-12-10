@@ -110,7 +110,7 @@ static void l_touch_wait_up(void) { while (touch_check() != EVT_TOUCH_NONE) chTh
 
 static void l_rotate(void) { lcd_set_rotation((L_CFG_FLAGS & L_FLAG_ROT_ALT) ? L_ROT_PORTRAIT_ALT : L_ROT_PORTRAIT); }
 
-#include "dt_fonts.h"
+#include "dtl_fonts.h"   // Lite's subset of the H4 fonts (tools/dtlfont.py)
 
 //------------------------------------------------------------------------------
 // Drawing helpers. Text uses the H4's smooth fonts (Atkinson Hyperlegible, see
@@ -168,6 +168,9 @@ static int l_width_f(const dt_font_t *f, const char *s) {
 #ifndef L_COUNT
 #define L_COUNT(n) do {} while (0)          // the simulator counts decoded pixels here
 #endif
+#ifndef L_MISSING
+#define L_MISSING(f, c) do {} while (0)     // the simulator records characters a font lacks
+#endif
 #define L_SWAP(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
 #define L_RLE_KEEP 16                         // run-length decoders kept between strips
 static int l_clip_w = L_W;                    // screen width: L_W, or LCD_WIDTH in landscape
@@ -205,7 +208,7 @@ DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t 
     int gx = 0, k = 0;
     for (const char *p = s; !L_END(*p); p++, k++) {
       const dt_glyph_t *g = l_glyph(f, (uint8_t)*p);
-      if (!g) continue;
+      if (!g || !g->adv) { L_MISSING(f, *p); if (!g) continue; }
       // glyph rows that fall in this strip: strip row r is glyph row (bx.top + r0 + r - yo)
       int gr0 = bx.top + r0 - g->yo, gr1 = gr0 + rh;
       if (gr0 < 0) gr0 = 0;
