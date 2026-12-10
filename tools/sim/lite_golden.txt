@@ -33,3 +33,4 @@
 33_check_battery_low 67448c55cb5f174d
 34_check_battery_empty 772644358a99d694
 35_check_no_battery_reading ba6c2e6c5a897a14
+36_stock_text 6355f81b59c615b6

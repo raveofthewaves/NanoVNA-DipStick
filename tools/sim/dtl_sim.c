@@ -518,7 +518,21 @@ int main(int argc, char **argv) {
     expect("no reading: no battery field", l_bat_pct == -1 && l_bat_w == 0 && ink == 0);
     sim_vbat = 3950;
   }
-  printf("8. Text drawing cost\n");
+  printf("8. Stock screens (touch calibration, firmware update): landscape, smooth text\n");
+  L.dirty = false;
+  dtl_ui_landscape(true);
+  expect("turned to landscape, text clipped at 320", rotation == 0 && l_clip_w == LCD_WIDTH);
+  background_color = C_BG; l_fill(0, 0, L_W, L_H, C_BG);
+  foreground_color = C_TEXT; lite_overflow = 0;
+  dtl_ui_text(8, 40, "TOUCH UPPER LEFT *\nsecond line");
+  int lit1 = 0, lit2 = 0;
+  for (int y = 40; y < 52; y++) for (int x = 0; x < 240; x++) lit1 += fb[y][x][0] > 0;
+  for (int y = 54; y < 66; y++) for (int x = 0; x < 240; x++) lit2 += fb[y][x][0] > 0;
+  expect("two lines of text, 14 px apart", lit1 > 50 && lit2 > 50 && lite_overflow == 0);
+  shot("stock_text");
+  dtl_ui_landscape(false);
+  expect("back to portrait, full redraw asked", rotation == L_ROT_PORTRAIT && l_clip_w == L_W && L.dirty);
+  printf("9. Text drawing cost\n");
   text_cost("12.34", 5); text_cost("HIGH", 4); text_cost("Antenna Check", 2); text_cost("Free and open source (GPL).", 1);
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);

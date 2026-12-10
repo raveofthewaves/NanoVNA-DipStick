@@ -170,6 +170,7 @@ static int l_width_f(const dt_font_t *f, const char *s) {
 #endif
 #define L_SWAP(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
 #define L_RLE_KEEP 16                         // run-length decoders kept between strips
+static int l_clip_w = L_W;                    // screen width: L_W, or LCD_WIDTH in landscape
 // Text at x (align: 0 left, 1 centre, 2 right), y = top of the letters
 DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, const char *s) {
   const dt_font_t *f = l_font(size, s);
@@ -178,7 +179,7 @@ DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t 
   if (align == 1) x -= w / 2; else if (align == 2) x -= w;
   if (w <= 0) return 0;
   if (x < 0) x = 0;
-  if (x + w > L_W) w = L_W - x;
+  if (x + w > l_clip_w) w = l_clip_w - x;
   // 16 shades from the background to the text colour (kept for the last pair:
   // most text on a screen shares its colours)
   static pixel_t ramp[16], r_fg = 1, r_bg = 1;
@@ -251,6 +252,23 @@ DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t 
     lcd_bulk(x, y + r0, w, rh);
   }
   return w;
+}
+// The stock screens Lite still shows (ui.c: touch calibration and test,
+// message box, firmware update) are landscape: turn the screen for them and
+// back, and write their text in the small smooth font, lines split at '\n'
+void dtl_ui_landscape(bool on) {
+  if (on) { lcd_set_rotation(0); l_clip_w = LCD_WIDTH; return; }
+  l_clip_w = L_W;
+  l_rotate();
+  L.dirty = true;
+}
+void dtl_ui_text(int x, int y, const char *s) {
+  for (;;) {
+    l_text(x, y, 0, 1, foreground_color, background_color, s);
+    while (!L_END(*s)) s++;
+    if (!*s++) return;
+    y += 14;
+  }
 }
 // Lines of text, one per '\n', each step pixels below the last
 static void l_lines(int x, int y, int size, pixel_t fg, int step, const char *s) {
@@ -953,15 +971,15 @@ static void l_select(void) {
         case LM_TOUCH:
           // Started by a tap, the finger is still on the row: let it lift first, or the
           // stock routine takes that same tap as its first point and shows only the
-          // second (issue #19). It runs in landscape.
+          // second (issue #19). It runs in landscape and turns back (dtl_ui_landscape).
           l_touch_wait_up();
-          lcd_set_rotation(0); ui_touch_cal_exec(); l_rotate();
+          ui_touch_cal_exec();
           config_save();                             // (it was lost at power-off unless another setting was changed)
           L.dirty = true; break;
         case LM_DFU:                                 // first press asks, second goes dark for a flash
           if (!L.dfu_armed) { L.dfu_armed = 1; L.dirty = true; break; }
 #ifdef __DFU_SOFTWARE_MODE__
-          lcd_set_rotation(0); ui_enter_dfu();
+          ui_enter_dfu();
 #endif
           break;
         case LM_ABOUT: l_go(LV_ABOUT, 0); break;

@@ -48,3 +48,11 @@
 -cmd_transform
 -cmd_config
 -cmd_dump
+
+# Stock 6x10 font and its text functions: the stock screens Lite still shows
+# write with the smooth font (dtl_ui_text)
+-x6x10_bits
+-lcd_printf
+-lcd_drawchar
+-lcd_drawstring
++dtl_ui_text

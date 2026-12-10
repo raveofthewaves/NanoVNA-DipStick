@@ -518,6 +518,21 @@ static void ui_draw_button(uint16_t x, uint16_t y, uint16_t w, uint16_t h, butto
   lcd_fill(x + bw, y + bw, w - (bw * 2), h - (bw * 2));
 }
 
+#ifdef __DT_LITE__
+// DipStick Lite: the few stock screens it still shows (touch calibration and
+// test, message box, firmware update) write in its smooth small font, in the
+// colours lcd_set_colors set, and turn the screen to landscape first (dtl_ui.c)
+void dtl_ui_text(int x, int y, const char *s);
+void dtl_ui_landscape(bool on);
+#define UI_TEXT(x, y, s)        dtl_ui_text(x, y, s)
+#define UI_PRINTF(x, y, ...)    do { char ui_b_[32]; plot_printf(ui_b_, sizeof ui_b_, __VA_ARGS__); dtl_ui_text(x, y, ui_b_); } while (0)
+#define UI_LANDSCAPE(on)        dtl_ui_landscape(on)
+#else
+#define UI_TEXT(x, y, s)        lcd_drawstring(x, y, s)
+#define UI_PRINTF(x, y, ...)    lcd_printf(x, y, __VA_ARGS__)
+#define UI_LANDSCAPE(on)        do {} while (0)
+#endif
+
 // Draw message box function
 void ui_message_box(const char *header, const char *text, uint32_t delay) {
   button_t b;
@@ -525,11 +540,12 @@ void ui_message_box(const char *header, const char *text, uint32_t delay) {
   b.bg = LCD_MENU_COLOR;
   b.fg = LCD_MENU_TEXT_COLOR;
   b.border = BUTTON_BORDER_FLAT;
+  UI_LANDSCAPE(true);
   if (header) {// Draw header
     ui_draw_button((LCD_WIDTH-MESSAGE_BOX_WIDTH)/2, LCD_HEIGHT/2-40, MESSAGE_BOX_WIDTH, 60, &b);
     x = (LCD_WIDTH-MESSAGE_BOX_WIDTH)/2 + 10;
     y = LCD_HEIGHT/2-40 + 5;
-    lcd_drawstring(x, y, header);
+    UI_TEXT(x, y, header);
     request_to_redraw(REDRAW_AREA);
   }
   if (text) {  // Draw window
@@ -537,13 +553,14 @@ void ui_message_box(const char *header, const char *text, uint32_t delay) {
     lcd_fill((LCD_WIDTH-MESSAGE_BOX_WIDTH)/2+3, LCD_HEIGHT/2-40+FONT_STR_HEIGHT+8, MESSAGE_BOX_WIDTH-6, 60-FONT_STR_HEIGHT-8-3);
     x = (LCD_WIDTH-MESSAGE_BOX_WIDTH)/2 + 20;
     y = LCD_HEIGHT/2-40 + FONT_STR_HEIGHT + 8 + 14;
-    lcd_drawstring(x, y, text);
+    UI_TEXT(x, y, text);
     request_to_redraw(REDRAW_AREA);
   }
 
   do {
     chThdSleepMilliseconds(delay == 0 ? 50 : delay);
   } while (delay == 0 && btn_check() != EVT_BUTTON_SINGLE_CLICK && touch_check() != EVT_TOUCH_PRESSED);
+  UI_LANDSCAPE(false);
 }
 
 static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *data) {
@@ -551,7 +568,7 @@ static void getTouchPoint(uint16_t x, uint16_t y, const char *name, int16_t *dat
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   lcd_clear_screen();
   lcd_blitBitmap(x, y, TOUCH_MARK_W, TOUCH_MARK_H, (const uint8_t*)touch_bitmap);
-  lcd_printf((LCD_WIDTH-FONT_STR_WIDTH(18))/2, (LCD_HEIGHT-FONT_GET_HEIGHT)/2, "TOUCH %s *", name);
+  UI_PRINTF((LCD_WIDTH-FONT_STR_WIDTH(18))/2, (LCD_HEIGHT-FONT_GET_HEIGHT)/2, "TOUCH %s *", name);
   // Wait release, and fill data
   touch_wait_release();
   data[0] = last_touch_x;
@@ -567,8 +584,10 @@ void ui_touch_cal_exec(void) {
 #ifdef __FLIP_DISPLAY__
   if (VNA_MODE(VNA_MODE_FLIP_DISPLAY)) {p1 = 2, p2 = 0;}
 #endif
+  UI_LANDSCAPE(true);
   getTouchPoint(x1, y1, "UPPER LEFT", &config._touch_cal[p1]);
   getTouchPoint(x2, y2, "LOWER RIGHT", &config._touch_cal[p2]);
+  UI_LANDSCAPE(false);
 }
 
 static void touch_position(int *x, int *y) {
@@ -597,16 +616,21 @@ static void touch_position(int *x, int *y) {
 void ui_touch_draw_test(void) {
   int x0, y0;
   int x1, y1;
+  UI_LANDSCAPE(true);
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   lcd_clear_screen();
+#ifdef __DT_LITE__
+  UI_TEXT(OFFSETX, LCD_HEIGHT - FONT_GET_HEIGHT - 2, "TOUCH TEST: DRAG PANEL, PRESS BUTTON TO FINISH");
+#else
   lcd_drawstring(OFFSETX, LCD_HEIGHT - FONT_GET_HEIGHT, "TOUCH TEST: DRAG PANEL, PRESS BUTTON TO FINISH");
+#endif
 
   while (1) {
     if (btn_check() & EVT_BUTTON_SINGLE_CLICK) break;
     if (touch_check() == EVT_TOUCH_PRESSED) {
       touch_position(&x0, &y0);
       do {
-        lcd_printf(10, 30, "%3d %3d ", x0, y0);
+        UI_PRINTF(10, 30, "%3d %3d ", x0, y0);
         chThdSleepMilliseconds(50);
         touch_position(&x1, &y1);
         lcd_line(x0, y0, x1, y1);
@@ -615,6 +639,7 @@ void ui_touch_draw_test(void) {
       } while (touch_check() != EVT_TOUCH_RELEASED);
     }
   }
+  UI_LANDSCAPE(false);
 }
 
 #ifdef QR_CODE_DRAW
@@ -716,9 +741,10 @@ void ui_enter_dfu(void) {
   int x = 5, y = 20;
   lcd_set_colors(LCD_FG_COLOR, LCD_BG_COLOR);
   // leave a last message 
+  UI_LANDSCAPE(true);
   lcd_clear_screen();
-  lcd_drawstring(x, y, "DFU: Device Firmware Update Mode\n"
-                       "To exit DFU mode, please reset device yourself.");
+  UI_TEXT(x, y, "DFU: Device Firmware Update Mode\n"
+                "To exit DFU mode, please reset device yourself.");
   boardDFUEnter();
 }
 #endif
