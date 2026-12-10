@@ -30,6 +30,12 @@ void flash_program_half_word_buffer(uint16_t *dst, uint16_t *data, uint16_t size
 }
 
 #include "../../data_storage.c"
+// The part of a slot that is saved (the checksum word follows it)
+#ifdef PROP_SAVE_LEN
+#define SAVE_PROP_LEN_TEST PROP_SAVE_LEN
+#else
+#define SAVE_PROP_LEN_TEST offsetof(properties_t, checksum)
+#endif
 
 static int fails;
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
@@ -61,15 +67,25 @@ int main(void) {
 
 #ifdef PROPERTIES_MAGIC_OLD
   printf("1b. Upgrade: a calibration saved by an older build is refused\n");
-  // An old build's slot that now sits where slot 0 is: right magic for that
-  // build and a good checksum, so only the magic tells it apart
-  fill_props(7);
-  current_props.magic = PROPERTIES_MAGIC_OLD;
-  current_props.checksum = checksum(&current_props, sizeof current_props - sizeof current_props.checksum);
-  memcpy((void *)(uintptr_t)SAVE_PROP_CONFIG_ADDR, &current_props, sizeof current_props);
-  checksum_ok = 0;
-  expect("old-format slot reads as empty", get_properties(0) == NULL);
-  expect("and doesn't load", caldata_recall(0) != 0);
+  // An old build's slot where a new slot now starts: that build's magic and a
+  // checksum that build would accept (over the whole struct, at its end), so
+  // only the magic tells it apart
+  static const uint32_t old_magic[] = PROPERTIES_MAGIC_OLD;
+  for (unsigned k = 0; k < sizeof old_magic / sizeof old_magic[0]; k++) {
+    fill_props(7);
+    current_props.magic = old_magic[k];
+    current_props.checksum = checksum(&current_props, sizeof current_props - sizeof current_props.checksum);
+    memcpy((void *)(uintptr_t)SAVE_PROP_CONFIG_ADDR, &current_props, sizeof current_props);
+    // and one that would pass this build's checksum test too
+    uint8_t *s1 = (uint8_t *)(uintptr_t)(SAVE_PROP_CONFIG_ADDR + SAVE_PROP_CONFIG_SIZE);
+    memset(s1, 0xff, SAVE_PROP_CONFIG_SIZE);
+    memcpy(s1, &current_props, SAVE_PROP_LEN_TEST);
+    *(uint32_t *)(s1 + SAVE_PROP_LEN_TEST) = checksum(s1, SAVE_PROP_LEN_TEST);
+    checksum_ok = 0;
+    char m[80];
+    snprintf(m, sizeof m, "magic %08x: reads as empty and doesn't load", old_magic[k]);
+    expect(m, get_properties(0) == NULL && caldata_recall(0) != 0 && get_properties(1) == NULL);
+  }
   memset(flash, 0xff, FLASH_TOTAL_SIZE);
 #endif
 
@@ -95,6 +111,33 @@ int main(void) {
               current_props._cal_data[CAL_LOAD][5][0] == (float)(id * 10 + CAL_LOAD) + 5 * 0.001f);
   }
   expect("a slot past the end is refused", caldata_save(SAVEAREA_MAX) != 0 && get_properties(SAVEAREA_MAX) == NULL);
+  expect("a slot fits its flash area", SAVE_PROP_LEN_TEST + sizeof(uint32_t) <= SAVE_PROP_CONFIG_SIZE);
+#ifdef __DT_LITE__
+  printf("3b. Lite saves the S11 terms only\n");
+  fill_props(3);
+  current_props._cal_status = CALSTAT_APPLY | CALSTAT_ES | CALSTAT_ER | CALSTAT_ET | CALSTAT_THRU;
+  float thru0 = current_props._cal_data[CAL_THRU][0][0];
+  caldata_save(2);
+  expect("saving leaves the S21 terms in RAM as they were", current_props._cal_data[CAL_THRU][0][0] == thru0);
+  expect("read-back check passes", caldata_verify(2));
+  uint8_t *s2 = (uint8_t *)(uintptr_t)(SAVE_PROP_CONFIG_ADDR + 2 * SAVE_PROP_CONFIG_SIZE);
+  int blank = 1;
+  for (unsigned i = SAVE_PROP_LEN_TEST + 4; i < SAVE_PROP_CONFIG_SIZE; i++) blank &= s2[i] == 0xff;
+  expect("nothing written after the S11 terms and checksum", blank);
+  current_props._cal_data[CAL_LOAD][9][1] += 1.0f;
+  expect("read-back check catches a changed S11 term", !caldata_verify(2));
+  memset(&current_props, 0x5a, sizeof current_props);
+  int ok = caldata_recall(2) == 0, s21 = 1, s11 = 1;
+  for (int i = 0; i < SWEEP_POINTS_MAX; i++) {
+    s21 &= current_props._cal_data[CAL_THRU][i][0] == 1.0f && current_props._cal_data[CAL_THRU][i][1] == 0.0f &&
+           current_props._cal_data[CAL_ISOLN][i][0] == 0.0f && current_props._cal_data[CAL_ISOLN][i][1] == 0.0f;
+    s11 &= current_props._cal_data[CAL_SHORT][i][0] == (float)(3 + CAL_SHORT) + i * 0.001f;
+  }
+  expect("loading restores the S11 terms", ok && s11);
+  expect("and sets Et = 1, Ex = 0 (as after Lite's calibration)", s21);
+  expect("and clears the S21 calibration flags", (current_props._cal_status & (CALSTAT_THRU | CALSTAT_ET)) == 0 &&
+                                                (current_props._cal_status & CALSTAT_APPLY));
+#endif
 
   printf("4. Corruption\n");
   uint8_t *p = (uint8_t *)(uintptr_t)(SAVE_PROP_CONFIG_ADDR + 1 * SAVE_PROP_CONFIG_SIZE);

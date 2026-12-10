@@ -3591,9 +3591,14 @@ VNA_SHELL_FUNCTION(cmd_dtcal)
   int id = my_atoi(argv[0]);
   const properties_t *p = (id >= 0 && id < SAVEAREA_MAX) ? get_properties(id) : NULL;
   if (!p) { shell_printf("no slot %d" VNA_SHELL_NEWLINE_STR, id); return; }
+#ifdef __DT_LITE__
+  const int saved_types = CAL_THRU;          // Lite saves the S11 terms only (data_storage.c)
+#else
+  const int saved_types = CAL_TYPE_COUNT;
+#endif
   shell_printf("DTCAL %d %u %u %d %x %d" VNA_SHELL_NEWLINE_STR, id, p->_cal_frequency0, p->_cal_frequency1,
-               p->_cal_sweep_points, p->_cal_status, CAL_TYPE_COUNT);
-  for (int k = 0; k < CAL_TYPE_COUNT; k++)
+               p->_cal_sweep_points, p->_cal_status, saved_types);
+  for (int k = 0; k < saved_types; k++)
     for (int i = 0; i < p->_cal_sweep_points; i++) {
       const uint32_t *v = (const uint32_t *)p->_cal_data[k][i];
       shell_printf("%d %d %08x %08x" VNA_SHELL_NEWLINE_STR, k, i, v[0], v[1]);

@@ -1508,10 +1508,11 @@ void testLog(void);        // debug log
  */
 #define CONFIG_MAGIC      0x434f4e56 // Config magic value (allow reset on new config version)
 #ifdef __DT_LITE__
-// DipStick Lite 0.11: 3 calibration slots, so the slots moved. A new value makes
-// the old slots read as empty (old slots 2..4 now sit where slots 0..2 are)
-#define PROPERTIES_MAGIC  0x434f4e37 // Properties magic value (allow reset on new properties version)
-#define PROPERTIES_MAGIC_OLD 0x434f4e54 // before Lite 0.7 (storage_test.c checks it is refused)
+// DipStick Lite 0.11: 3 calibration slots of S11 terms only, so the slots moved
+// and changed. A new value makes the old slots read as empty (an old slot can
+// sit where a new one starts)
+#define PROPERTIES_MAGIC  0x434f4e38 // Properties magic value (allow reset on new properties version)
+#define PROPERTIES_MAGIC_OLD { 0x434f4e54, 0x434f4e37 } // before Lite 0.11, and its 6 KB-slot test builds (storage_test.c)
 #else
 #define PROPERTIES_MAGIC  0x434f4e54 // Properties magic value (allow reset on new properties version)
 #endif

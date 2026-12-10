@@ -22,8 +22,20 @@
 #include "hal.h"
 #include "nanovna.h"
 #include <string.h>
+#include <stddef.h>
 
+#ifdef __DT_LITE__
+// DipStick Lite saves the header and the three S11 error terms (Ed, Es, Er):
+// it never measures S21 through (THRU, ISOLN), so Et and Ex are always 1 and 0
+// after its calibration, and loading a slot sets them so again. The checksum
+// word follows the saved part in flash. The struct in RAM keeps all five terms.
+#define PROP_SAVE_LEN  offsetof(properties_t, _cal_data[CAL_THRU])
+_Static_assert(PROP_SAVE_LEN % sizeof(uint32_t) == 0, "the checksum after the saved part must be aligned");
+_Static_assert(PROP_SAVE_LEN + sizeof(uint32_t) <= SAVE_PROP_CONFIG_SIZE, "calibration must fit its flash slot");
+#define PROP_CHECKSUM(p) (*(const uint32_t *)((const uint8_t *)(p) + PROP_SAVE_LEN))
+#else
 _Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "calibration must fit its flash slot");
+#endif
 
 // Where the calibration area starts, as an absolute linker symbol: the linker
 // script checks that its flash regions agree (the two are set separately)
@@ -73,6 +85,60 @@ int config_recall(void) {
   return 0;
 }
 
+#ifdef __DT_LITE__
+int caldata_save(uint32_t id) {
+  if (id >= SAVEAREA_MAX)
+    return -1;
+  current_props.magic = PROPERTIES_MAGIC;
+  // The checksum goes in the word after the saved part (Et's first word in RAM)
+  // for the one flash write, then that word is put back
+  uint32_t *ck = (uint32_t *)((uint8_t *)&current_props + PROP_SAVE_LEN), keep = *ck;
+  *ck = checksum(&current_props, PROP_SAVE_LEN);
+  uint16_t *dst = (uint16_t*)calibration_slot_area(id);
+  flash_program_half_word_buffer(dst, (uint16_t*)&current_props, PROP_SAVE_LEN + sizeof(uint32_t));
+  *ck = keep;
+  lastsaveid = id;
+  return 0;
+}
+
+bool caldata_verify(uint32_t id) {
+  if (id >= SAVEAREA_MAX)
+    return false;
+  const void *src = (const void *)calibration_slot_area(id);
+  return memcmp(src, &current_props, PROP_SAVE_LEN) == 0 && PROP_CHECKSUM(src) == checksum(&current_props, PROP_SAVE_LEN);
+}
+
+const properties_t * get_properties(uint32_t id) {
+  if (id >= SAVEAREA_MAX)
+    return NULL;
+  // The saved part only: header and S11 terms (Et and Ex aren't in flash)
+  properties_t *src = (properties_t*)calibration_slot_area(id);
+  if (checksum_ok&(1<<id))
+    return src;
+  if (src->magic != PROPERTIES_MAGIC || checksum(src, PROP_SAVE_LEN) != PROP_CHECKSUM(src))
+    return NULL;
+  checksum_ok|=1<<id;
+  return src;
+}
+
+int caldata_recall(uint32_t id) {
+  lastsaveid = NO_SAVE_SLOT;
+  if (id == NO_SAVE_SLOT)
+    return 0;
+  const properties_t *src = get_properties(id);
+  if (src == NULL)
+    return 1;
+  lastsaveid = id;
+  memcpy(&current_props, src, PROP_SAVE_LEN);
+  // S21 through terms as Lite's calibration leaves them: Et = 1, Ex = 0
+  for (int i = 0; i < SWEEP_POINTS_MAX; i++) {
+    current_props._cal_data[CAL_THRU][i][0] = 1.0f; current_props._cal_data[CAL_THRU][i][1] = 0.0f;
+    current_props._cal_data[CAL_ISOLN][i][0] = 0.0f; current_props._cal_data[CAL_ISOLN][i][1] = 0.0f;
+  }
+  current_props._cal_status &= ~(CALSTAT_THRU | CALSTAT_ISOLN | CALSTAT_ET | CALSTAT_ENHANCED_RESPONSE);
+  return 0;
+}
+#else
 int caldata_save(uint32_t id) {
   if (id >= SAVEAREA_MAX)
     return -1;
@@ -127,6 +193,7 @@ int caldata_recall(uint32_t id) {
   memcpy(&current_props, src, sizeof(properties_t));
   return 0;
 }
+#endif  // __DT_LITE__
 
 void clear_all_config_prop_data(void) {
   lastsaveid = NO_SAVE_SLOT;
