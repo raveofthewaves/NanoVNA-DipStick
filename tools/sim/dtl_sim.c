@@ -19,7 +19,7 @@
 typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 101
-#define SAVEAREA_MAX 5
+#define SAVEAREA_MAX 3       // as hardware.h for the H
 #define TRACES_MAX 4
 #define LCD_WIDTH 320
 #define LCD_HEIGHT 240
@@ -390,6 +390,9 @@ int main(int argc, char **argv) {
   dt_ui_start(); loop_once();
   expect("starts on the menu with no calibration", L.view == LV_MENU);
   screen("menu");
+  { int ok = 1; for (int i = 0; i < L_CAL_PRESETS; i++) ok &= l_cal_ranges[i].slot < SAVEAREA_MAX;
+    for (int i = 0; i < L_CAL_PRESETS; i++) for (int j = i + 1; j < L_CAL_PRESETS; j++) ok &= l_cal_ranges[i].slot != l_cal_ranges[j].slot;
+    expect("each calibration range has its own slot below SAVEAREA_MAX", ok); }
   printf("1. Calibrate HF ALL\n");
   L.sel = LM_CAL; push(); screen("cal_setup");
   push(); expect("calibration started", L.view == LV_CAL_STEP && L.cal_step == 0); screen("cal_open");

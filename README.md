@@ -56,9 +56,11 @@ velocity factor. Handy for odd or home-made transmission lines.
   the H4 file onto an H, or the Lite file onto an H4.
 - **Update mode**: Menu → Firmware (press twice), or hold the jog
   button in while switching on.
-- **Calibrations** already saved on your H aren't erased. DipStick Lite uses
-  calibration slots 0 (HF ALL, 1.5 to 31 MHz), 1 (VHF/UHF) and 2 (LoRa/33cm);
-  calibrate each range you use before trusting a reading.
+- **Calibrations:** DipStick Lite keeps three, HF ALL (1.5 to 31 MHz),
+  VHF/UHF and LoRa/33cm. From Lite 0.11 they're stored in a smaller area to
+  make room for new features, so after updating to 0.11 from an older version
+  (or from stock firmware) the H says it's not calibrated: calibrate each range
+  you use again. Your other settings (touch calibration, screen and jog) are kept.
 - **Screen** and **Jog** in the menu turn the picture the other way up or
   reverse the jog, if your H is built differently.
 - **Sweep points:** 101 per sweep (Antenna Check, SWR Chart, Cable Check, Coax

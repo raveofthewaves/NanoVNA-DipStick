@@ -190,7 +190,10 @@ void initI2S(void *buffer, uint16_t count);
 
 #define FLASH_PAGESIZE 0x800
 
-#define SAVEAREA_MAX 5
+// DipStick Lite saves 3 calibrations (HF ALL, VHF/UHF, LoRa/33cm: slots 0..2
+// in dtl_ui.c). Keep flash0 and flash7 in STM32F072xB.ld in step:
+// 128k - 2k config - 3x6k calibrations = 108k of firmware.
+#define SAVEAREA_MAX 3
 
 // Depend from config_t size, should be aligned by FLASH_PAGESIZE
 #define SAVE_CONFIG_SIZE        0x00000800

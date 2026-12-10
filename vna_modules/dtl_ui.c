@@ -73,6 +73,7 @@ static const l_calrange_t l_cal_ranges[] = {
   {"LoRa/33cm",  800000000, 1000000000, 2},
 };
 #define L_CAL_PRESETS 3
+_Static_assert(L_CAL_PRESETS <= SAVEAREA_MAX, "each calibration range needs its own flash slot");
 static const uint8_t l_cal_type[3] = {CAL_OPEN, CAL_SHORT, CAL_LOAD};
 static const char *const l_cal_part[3] = {"OPEN", "SHORT", "LOAD"};
 

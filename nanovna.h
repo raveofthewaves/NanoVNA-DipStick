@@ -1497,7 +1497,14 @@ void testLog(void);        // debug log
  * flash.c
  */
 #define CONFIG_MAGIC      0x434f4e56 // Config magic value (allow reset on new config version)
+#ifdef __DT_LITE__
+// DipStick Lite 0.11: 3 calibration slots, so the slots moved. A new value makes
+// the old slots read as empty (old slots 2..4 now sit where slots 0..2 are)
+#define PROPERTIES_MAGIC  0x434f4e37 // Properties magic value (allow reset on new properties version)
+#define PROPERTIES_MAGIC_OLD 0x434f4e54 // before Lite 0.7 (storage_test.c checks it is refused)
+#else
 #define PROPERTIES_MAGIC  0x434f4e54 // Properties magic value (allow reset on new properties version)
+#endif
 
 #define NO_SAVE_SLOT      ((uint16_t)(-1))
 extern uint16_t lastsaveid;

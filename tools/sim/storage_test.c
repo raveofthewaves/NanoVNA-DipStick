@@ -59,6 +59,20 @@ int main(void) {
   expect("config page is the last page of flash", SAVE_CONFIG_ADDR + SAVE_CONFIG_SIZE == FLASH_START_ADDRESS + FLASH_TOTAL_SIZE);
   expect("slots are page aligned", SAVE_PROP_CONFIG_ADDR % FLASH_PAGESIZE == 0 && SAVE_PROP_CONFIG_SIZE % FLASH_PAGESIZE == 0);
 
+#ifdef PROPERTIES_MAGIC_OLD
+  printf("1b. Upgrade: a calibration saved by an older build is refused\n");
+  // An old build's slot that now sits where slot 0 is: right magic for that
+  // build and a good checksum, so only the magic tells it apart
+  fill_props(7);
+  current_props.magic = PROPERTIES_MAGIC_OLD;
+  current_props.checksum = checksum(&current_props, sizeof current_props - sizeof current_props.checksum);
+  memcpy((void *)(uintptr_t)SAVE_PROP_CONFIG_ADDR, &current_props, sizeof current_props);
+  checksum_ok = 0;
+  expect("old-format slot reads as empty", get_properties(0) == NULL);
+  expect("and doesn't load", caldata_recall(0) != 0);
+  memset(flash, 0xff, FLASH_TOTAL_SIZE);
+#endif
+
   printf("2. Empty flash\n");
   int empty = 1;
   for (int id = 0; id < SAVEAREA_MAX; id++) if (get_properties(id)) empty = 0;
