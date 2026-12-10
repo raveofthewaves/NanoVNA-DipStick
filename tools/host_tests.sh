@@ -13,4 +13,5 @@ run() {   # name, extra gcc args...
   echo "== test_$name"; "$T/$name" | tail -n 2
 }
 run chprintf
+run cal_repair
 python3 tools/check_argf.py

@@ -1,5 +1,5 @@
 /*
- * Host unit test for PR 5: chprintf.c under __DT_LITE__ (no %q/%F, no double
+ * Host unit test: chprintf.c under __DT_LITE__ (no %q/%F, no double
  * promotion: floats passed as 32-bit patterns via ARG_F).
  */
 #include <stdio.h>
