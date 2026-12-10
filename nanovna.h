@@ -177,7 +177,10 @@
 // Frequency offset, depend from AUDIO_ADC_FREQ settings (need aligned table)
 // Use real time build table (undef for use constant, see comments)
 // Constant tables build only for AUDIO_SAMPLES_COUNT = 48
+// DipStick Lite uses a fixed 12 kHz IF table in Flash (saves RAM and vna_sincosf)
+#ifndef __DT_LITE__
 #define USE_VARIABLE_OFFSET
+#endif
 
 // Maximum sweep point count (limit by flash and RAM size)
 // DipStick: 201 is plenty for antenna work (a RigExpert draws 100) and halves
@@ -200,7 +203,10 @@
 // Frequency offset, depend from AUDIO_ADC_FREQ settings (need aligned table)
 // Use real time build table (undef for use constant, see comments)
 // Constant tables build only for AUDIO_SAMPLES_COUNT = 48
+// DipStick Lite uses a fixed 12 kHz IF table in Flash (saves RAM and vna_sincosf)
+#ifndef __DT_LITE__
 #define USE_VARIABLE_OFFSET
+#endif
 
 // Maximum sweep point count (limit by flash and RAM size)
 #define SWEEP_POINTS_MAX         101
@@ -1560,7 +1566,11 @@ extern uint16_t lastsaveid;
 
 #define VNA_MODE(idx)        (config._vna_mode&(1<<idx))
 #define lever_mode           config._lever_mode
+#ifdef USE_VARIABLE_OFFSET
 #define IF_OFFSET            config._IF_freq
+#else
+#define IF_OFFSET            FREQUENCY_OFFSET
+#endif
 #ifdef __DIGIT_SEPARATOR__
 #define DIGIT_SEPARATOR      (VNA_MODE(VNA_MODE_SEPARATOR) ? ',' : '.')
 #else
