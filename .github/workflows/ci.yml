@@ -65,6 +65,11 @@ jobs:
           python3 tools/dtlfont.py
           git diff --exit-code vna_modules/dtl_fonts.c vna_modules/dtl_fonts.h
 
+      - name: DipStick Lite Smith grid is up to date (and within its accuracy check)
+        run: |
+          python3 tools/dtlsmith.py
+          git diff --exit-code vna_modules/dtl_smith_grid.h
+
       - name: Run the DipStick Lite simulator tests
         working-directory: tools/sim
         run: |

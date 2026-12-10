@@ -49,9 +49,9 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 // PC link: USB or the board's serial pins, the stock CONNECTION setting. A unit
 // that had it on SERIAL before DipStick went in answers nothing over USB, and
 // the stock menu that changes it is gone (issue #20), so the menu lists it.
-enum { LM_CHECK, LM_TUNE, LM_CHART, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
+enum { LM_CHECK, LM_TUNE, LM_CHART, LM_SMITH, LM_CABLE, LM_COAX, LM_CAL, LM_GEN, LM_ROT, LM_JOG, LM_ITU, LM_LINK, LM_TOUCH, LM_DFU, LM_ABOUT, LM_COUNT };
 static const char *const l_menu[LM_COUNT] = {
-  "Antenna Check", "Tune Mode", "SWR Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "PC link", "Touch cal", "Firmware", "About"
+  "Antenna Check", "Tune Mode", "SWR Chart", "Smith Chart", "Cable Check", "Coax Test", "Calibrate", "Generator", "Screen", "Jog", "ITU region", "PC link", "Touch cal", "Firmware", "About"
 };
 
 // ITU region, coded as on the H4: 0 or 1 = Region 2, 2 = Region 1, 3 = Region 3
@@ -88,6 +88,7 @@ static const freq_t l_tune_steps[] = {1000, 10000, 100000, 1000000};
 
 static struct {
   bool active, dirty, have, live;       // dirty: draw it all; live: only what a sweep changed
+  bool smith;                           // the chart screen shows the Smith chart (else SWR)
   uint8_t mode, dfu_armed;
   uint8_t view, sel, top;
   uint8_t cal_range, cal_step, cal_warn, cal_bad;
@@ -744,6 +745,110 @@ static void l_chart_screen(void) {
   l_keys("BAND-", "BANDS", "BAND+", "MENU");
 }
 
+//------------------------------------------------------------------------------
+// Smith chart. The H has no screen buffer, so the chart is drawn into
+// spi_buffer a strip of rows at a time and sent to the screen: each sweep
+// redraws it whole, with no clear and no blink. The grid is a table of points
+// (dtl_smith_grid.h, from tools/dtlsmith.py): no maths at draw time.
+//------------------------------------------------------------------------------
+#include "dtl_smith_grid.h"
+#define L_SM_BOX  (2 * L_SM_R + 4)              // 220: the chart and a 2 px margin
+#define L_SM_X    ((L_W - L_SM_BOX) / 2)        // 10
+#define L_SM_Y    (L_KEYS_Y - L_SM_BOX)         // 60: the box ends at the soft keys
+#define L_SM_C    (L_SM_R + 2)                  // centre, in box pixels
+static uint8_t l_sm_pt[SWEEP_POINTS_MAX][2];    // trace points, box pixels
+
+// Box pixel of reflection coefficient gr + j gi, kept inside the box
+static void l_smith_px(float gr, float gi, uint8_t *p) {
+  float v[2] = {gr * L_SM_R, -gi * L_SM_R};
+  for (int k = 0; k < 2; k++) {
+    int q = L_SM_C + (int)(v[k] + (v[k] < 0 ? -0.5f : 0.5f));
+    p[k] = q < 0 ? 0 : q >= L_SM_BOX ? L_SM_BOX - 1 : q;
+  }
+}
+// The trace point nearest box pixel (x, y)
+static int l_smith_nearest(int x, int y) {
+  int best = 0, bd = 1 << 30;
+  for (int i = 0; i < sweep_points; i++) {
+    int dx = l_sm_pt[i][0] - x, dy = l_sm_pt[i][1] - y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+static pixel_t *l_sb;                           // strip being drawn: buffer, first row, rows
+static int l_sr0, l_srh;
+static void l_sm_dot(int x, int y, pixel_t c) {
+  y -= l_sr0;
+  if ((unsigned)x < L_SM_BOX && (unsigned)y < (unsigned)l_srh) l_sb[y * L_SM_BOX + x] = c;
+}
+// A line in box pixels, its part in the strip; thick: 2 px
+static void l_sm_line(int x0, int y0, int x1, int y1, pixel_t c, bool thick) {
+  int lo = y0 < y1 ? y0 : y1, hi = y0 < y1 ? y1 : y0;
+  if (hi + 1 < l_sr0 || lo >= l_sr0 + l_srh) return;       // misses the strip
+  int dx = x1 > x0 ? x1 - x0 : x0 - x1, sx = x0 < x1 ? 1 : -1;
+  int dy = y1 > y0 ? y0 - y1 : y1 - y0, sy = y0 < y1 ? 1 : -1, e = dx + dy;
+  for (;;) {
+    l_sm_dot(x0, y0, c);
+    if (thick) { l_sm_dot(x0 + 1, y0, c); l_sm_dot(x0, y0 + 1, c); l_sm_dot(x0 + 1, y0 + 1, c); }
+    if (x0 == x1 && y0 == y1) break;
+    int e2 = 2 * e;
+    if (e2 >= dy) { e += dy; x0 += sx; }
+    if (e2 <= dx) { e += dx; y0 += sy; }
+  }
+}
+static void l_smith_chart(void) {
+  static const pixel_t gc[3] = {C_LINE, C_MUTED, C_GOOD};   // grid, outer circle, SWR 2:1
+  int n = L.have && sweep_points > 1 ? sweep_points : 0;
+  for (int i = 0; i < n; i++) {
+    float gr, gi, r, x;
+    dt_point(i, &gr, &gi, &r, &x);
+    l_smith_px(gr, gi, l_sm_pt[i]);
+  }
+  int rows = SPI_BUFFER_SIZE / L_SM_BOX;
+  for (l_sr0 = 0; l_sr0 < L_SM_BOX; l_sr0 += rows) {
+    l_srh = L_SM_BOX - l_sr0 < rows ? L_SM_BOX - l_sr0 : rows;
+    l_sb = spi_buffer;
+    for (int i = 0; i < L_SM_BOX * l_srh; i++) l_sb[i] = C_BG;
+    for (const int8_t *p = l_smith_grid; *p; ) {           // count, colour, points
+      int k = *p++;
+      pixel_t c = gc[*p++];
+      for (int j = 1; j < k; j++, p += 2) l_sm_line(L_SM_C + p[0], L_SM_C + p[1], L_SM_C + p[2], L_SM_C + p[3], c, false);
+      p += 2;
+    }
+    for (int i = 1; i < n; i++) l_sm_line(l_sm_pt[i - 1][0], l_sm_pt[i - 1][1], l_sm_pt[i][0], l_sm_pt[i][1], C_ACCENT, true);
+    if (n) {                                                // marker: a 9 px square
+      int mx = l_sm_pt[L.marker][0], my = l_sm_pt[L.marker][1];
+      for (int d = -4; d <= 4; d++) {
+        l_sm_dot(mx + d, my - 4, C_TEXT); l_sm_dot(mx + d, my + 4, C_TEXT);
+        l_sm_dot(mx - 4, my + d, C_TEXT); l_sm_dot(mx + 4, my + d, C_TEXT);
+      }
+    }
+    lcd_bulk(L_SM_X, L_SM_Y + l_sr0, L_SM_BOX, l_srh);
+  }
+}
+static void l_smith_screen(void) {
+  char b[40];
+  l_title("SMITH CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+  if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  int n = sweep_points;
+  if (L.marker < 0) L.marker = 0;
+  if (L.marker >= n) L.marker = n - 1;
+  if (L.have && n > 1) {
+    float gr, gi, r, x;
+    dt_point(L.marker, &gr, &gi, &r, &x);
+    float v = dt_swr_point(L.marker);
+    plot_printf(b, sizeof b, "%.3f MHz", (float)getFrequency(L.marker) / 1e6f);
+    l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
+    if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", v); else strcpy(b, "SWR HIGH");
+    l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
+    plot_printf(b, sizeof b, "Z %.1f %c j%.1f", r, x < 0 ? '-' : '+', x < 0 ? -x : x);
+    l_textf(8, L_BAR_H + 24, 0, 1, C_MUTED, C_BG, 150, b);
+  }
+  if (!l_live) l_text(L_W - 8, L_BAR_H + 24, 2, 1, C_GOOD, C_BG, "SWR 2:1");   // the green circle
+  l_smith_chart();
+  l_keys("BAND-", "BANDS", "BAND+", "MENU");
+}
+
 static void l_cable_screen(void) {
   char b[32];
   l_title("CABLE CHECK", NULL);
@@ -911,7 +1016,7 @@ static void l_render(void) {
     case LV_CAL_SETUP: l_list("CALIBRATE", L_CAL_PRESETS, l_cal_label, l_cal_value); l_keys("UP", "DOWN", "BACK", "START"); break;
     case LV_CHECK:     l_check_screen(); break;
     case LV_TUNE:      l_tune_screen(); break;
-    case LV_CHART:     l_chart_screen(); break;
+    case LV_CHART:     if (L.smith) l_smith_screen(); else l_chart_screen(); break;
     case LV_CABLE:     l_cable_screen(); break;
     case LV_COAX:      l_coax_screen(); break;
     case LV_CAL_STEP:  l_cal_step_screen(); break;
@@ -941,7 +1046,7 @@ static void l_back(void) {
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
       l_go(LV_MENU, LM_COAX); break;
     case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_CABLE: case LV_CAL_SETUP: case LV_CAL_DONE: case LV_ABOUT:
-      l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? LM_CHART : L.view == LV_CABLE ? LM_CABLE :
+      l_go(LV_MENU, L.view == LV_CHECK ? LM_CHECK : L.view == LV_CHART ? (L.smith ? LM_SMITH : LM_CHART) : L.view == LV_CABLE ? LM_CABLE :
                     L.view == LV_ABOUT ? LM_ABOUT : L.view == LV_BANDS ? LM_CHECK : LM_CAL);
       break;
     default: break;
@@ -954,7 +1059,10 @@ static void l_select(void) {
       switch (L.sel) {
         case LM_CHECK: l_open_check(); break;
         case LM_TUNE:  l_tune_open(); break;
-        case LM_CHART: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
+        case LM_CHART: case LM_SMITH:
+          L.smith = L.sel == LM_SMITH;
+          if (dt_band < 0) { l_go(LV_BANDS, 5); break; }
+          l_open_band(dt_band); l_go(LV_CHART, 0); break;
         case LM_CABLE: L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
@@ -1113,7 +1221,12 @@ static void l_touch(int x, int y) {
   if (L.view == LV_COAX && L.cx_step == 0 && y >= 108 && y < 136) {   // tap STEP: 0.1, 1, 10
     L.cx_lstep = (L.cx_lstep + 1) % 3; L.live = true; return;
   }
-  if (L.view == LV_CHART && y > L_BAR_H) {          // tap the chart: move the marker there
+  if (L.view == LV_CHART && L.smith) {             // tap the Smith chart: the nearest point
+    if (L.have && x >= L_SM_X && x < L_SM_X + L_SM_BOX && y >= L_SM_Y && y < L_SM_Y + L_SM_BOX) {
+      L.marker = l_smith_nearest(x - L_SM_X, y - L_SM_Y);
+      L.live = true;
+    }
+  } else if (L.view == LV_CHART && y > L_BAR_H) {   // tap the chart: move the marker there
     if (x >= L_CHART_X && x < L_CHART_X + L_CHART_W) { L.marker = (x - L_CHART_X) * (sweep_points - 1) / (L_CHART_W - 1); L.live = true; }
   }
 }

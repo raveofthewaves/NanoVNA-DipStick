@@ -425,6 +425,53 @@ int main(int argc, char **argv) {
   printf("3. SWR chart\n");
   long_push(); L.sel = LM_CHART; push(); loop_once();
   expect("chart open", L.view == LV_CHART); for (int i = 0; i < 5; i++) jog(1); res[0].fr = 14.10e6; live_check("chart"); screen("chart");
+  printf("3b. Smith chart\n");
+  long_push(); L.sel = LM_SMITH; push(); loop_once();
+  expect("Smith chart open", L.view == LV_CHART && L.smith && L.have);
+  live_check("smith"); screen("smith");
+  {
+    uint8_t p[2]; char m[96];
+    l_smith_px(0, 0, p);  expect("50 ohm at the centre", p[0] == L_SM_C && p[1] == L_SM_C);
+    l_smith_px(1, 0, p);  expect("open at the right edge", p[0] == L_SM_C + L_SM_R && p[1] == L_SM_C);
+    l_smith_px(-1, 0, p); expect("short at the left edge", p[0] == L_SM_C - L_SM_R && p[1] == L_SM_C);
+    l_smith_px(0, 1, p);  expect("+j (inductive) at the top", p[0] == L_SM_C && p[1] == L_SM_C - L_SM_R);
+    l_smith_px(3, -3, p); expect("off-chart values stay in the box", p[0] == L_SM_BOX - 1 && p[1] == L_SM_BOX - 1);
+    // Grid only, then check grid lines pass where they should (within 1 px)
+    bool have = L.have; L.have = false; l_smith_chart(); L.have = have;
+    #define NEAR_LINE(g0, g1, col) ({ uint8_t q[2]; l_smith_px(g0, g1, q); int hit = 0; \
+      for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) { \
+        uint8_t *f = fb[L_SM_Y + q[1] + dy][L_SM_X + q[0] + dx]; pixel_t c = col; uint16_t v = (uint16_t)((c >> 8) | (c << 8)); \
+        hit |= f[0] == ((v >> 11) & 31) * 255 / 31 && f[1] == ((v >> 5) & 63) * 255 / 63 && f[2] == (v & 31) * 255 / 31; } hit; })
+    expect("100 ohm (gamma 1/3) on the R = 2 circle and the 2:1 circle", NEAR_LINE(1.0f / 3, 0.0f, C_GOOD));
+    expect("50 + j50 (gamma 0.2 + j0.4): R = 1 circle meets the X = +1 arc", NEAR_LINE(0.2f, 0.4f, C_LINE));
+    // (not at 25 ohm itself: the 2:1 circle touches R = 0.5 there and is drawn over it)
+    expect("25 + j25 ohm (gamma -0.2 + j0.4) on the R = 0.5 circle", NEAR_LINE(-0.2f, 0.4f, C_LINE));
+    expect("50 - j50 ohm (gamma 0.2 - j0.4) on the X = -1 arc", NEAR_LINE(0.2f, -0.4f, C_LINE));
+    expect("the outer circle at +j1", NEAR_LINE(0.0f, 1.0f, C_MUTED));
+    shot("smith_grid");
+    // Known loads land where they should
+    int parts[3] = {PART_LOAD, PART_OPEN, PART_SHORT}, want[3] = {L_SM_C, L_SM_C + L_SM_R, L_SM_C - L_SM_R};
+    const char *pn[3] = {"LOAD in the centre", "OPEN at the right edge", "SHORT at the left edge"};
+    for (int k = 0; k < 3; k++) {
+      attached = parts[k]; loop_once(); loop_once();
+      int worst = 0;
+      for (int i = 0; i < sweep_points; i++) {
+        int d = abs(l_sm_pt[i][0] - want[k]) + abs(l_sm_pt[i][1] - L_SM_C);
+        if (d > worst) worst = d;
+      }
+      snprintf(m, sizeof m, "%s (every point within %d px)", pn[k], worst);
+      expect(m, worst <= 4);
+    }
+    attached = PART_ANTENNA; loop_once(); loop_once();
+    // Tap a trace point: the marker goes to it
+    int t = 30;
+    tap(L_SM_X + l_sm_pt[t][0], L_SM_Y + l_sm_pt[t][1]);
+    snprintf(m, sizeof m, "tap picks the nearest point (marker %d)", L.marker);
+    expect(m, l_sm_pt[L.marker][0] == l_sm_pt[t][0] && l_sm_pt[L.marker][1] == l_sm_pt[t][1]);
+    jog(1); live_check("smith after the jog");
+    screen("smith_marker");
+    long_push(); expect("back to the menu on Smith Chart", L.view == LV_MENU && L.sel == LM_SMITH);
+  }
   printf("4. Tune Mode\n");
   long_push(); L.sel = LM_TUNE; push(); loop_once(); loop_once();
   expect("tune open", L.view == LV_TUNE && L.tune_f > 14000000 && L.tune_f < 14400000); live_check("tune");
