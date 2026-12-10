@@ -61,7 +61,14 @@ static char *shell_args[VNA_SHELL_MAX_ARGUMENTS + 1];
 static uint16_t shell_nargs;
 static volatile vna_shellcmd_t  shell_function = 0;
 
+#ifndef __DT_LITE__   // not in DipStick Lite (lite-opt PR 6)
 #define ENABLED_DUMP_COMMAND
+#endif
+// trace, marker, edelay, s21offset and measure set up the stock graph screens:
+// DipStick Lite sets its own traces and draws its own screens
+#ifndef __DT_LITE__
+#define ENABLE_TRACE_COMMANDS
+#endif
 // Allow get threads debug info
 //#define ENABLE_THREADS_COMMAND
 // Enable vbat_offset command, allow change battery voltage correction in config
@@ -69,9 +76,13 @@ static volatile vna_shellcmd_t  shell_function = 0;
 // Info about NanoVNA, need fore soft
 #define ENABLE_INFO_COMMAND
 // Enable color command, allow change config color for traces, grid, menu
+#ifndef __DT_LITE__   // not in DipStick Lite (lite-opt PR 6)
 #define ENABLE_COLOR_COMMAND
+#endif
 // Enable transform command
+#ifndef __DT_LITE__   // not in DipStick Lite (lite-opt PR 6)
 #define ENABLE_TRANSFORM_COMMAND
+#endif
 // Enable sample command
 //#define ENABLE_SAMPLE_COMMAND
 // Enable I2C command for send data to AIC3204, used for debug
@@ -101,7 +112,9 @@ static volatile vna_shellcmd_t  shell_function = 0;
 // Enable usart command
 #define ENABLE_USART_COMMAND
 // Enable config command
+#ifndef __DT_LITE__   // not in DipStick Lite (lite-opt PR 6)
 #define ENABLE_CONFIG_COMMAND
+#endif
 #ifdef __USE_SD_CARD__
 // Enable SD card console command
 #define ENABLE_SD_CARD_COMMAND
@@ -617,6 +630,7 @@ VNA_SHELL_FUNCTION(cmd_config) {
 #endif
 
 #ifdef __VNA_MEASURE_MODULE__
+#ifdef ENABLE_TRACE_COMMANDS
   VNA_SHELL_FUNCTION(cmd_measure) {
     static const char cmd_measure_list[] =
     "none"
@@ -642,6 +656,7 @@ VNA_SHELL_FUNCTION(cmd_config) {
     else
       shell_printf("usage: measure {%s}" VNA_SHELL_NEWLINE_STR, cmd_measure_list);
   }
+#endif
 #endif
 
 #ifdef USE_VARIABLE_OFFSET
@@ -2226,6 +2241,7 @@ void set_s21_offset(float offset)
   }
 }
 
+#ifdef ENABLE_TRACE_COMMANDS
 VNA_SHELL_FUNCTION(cmd_trace)
 {
   uint32_t t;
@@ -2381,6 +2397,7 @@ VNA_SHELL_FUNCTION(cmd_marker)
  usage:
   shell_printf("marker [n] [%s|{index}]" VNA_SHELL_NEWLINE_STR, cmd_marker_list);
 }
+#endif  // ENABLE_TRACE_COMMANDS
 
 VNA_SHELL_FUNCTION(cmd_touchcal)
 {
@@ -3025,12 +3042,14 @@ static const VNAShellCommand commands[] =
     {"cal"         , cmd_cal         , CMD_WAIT_MUTEX},
     {"save"        , cmd_save        , CMD_RUN_IN_LOAD},
     {"recall"      , cmd_recall      , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
+#ifdef ENABLE_TRACE_COMMANDS
     {"trace"       , cmd_trace       , CMD_RUN_IN_LOAD},
     {"marker"      , cmd_marker      , CMD_RUN_IN_LOAD},
     {"edelay"      , cmd_edelay      , CMD_RUN_IN_LOAD},
     {"s21offset"   , cmd_s21offset   , CMD_RUN_IN_LOAD},
+#endif
     {"capture"     , cmd_capture     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI},
-#ifdef __VNA_MEASURE_MODULE__
+#if defined(__VNA_MEASURE_MODULE__) && defined(ENABLE_TRACE_COMMANDS)
     {"measure"     , cmd_measure     , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP|CMD_RUN_IN_UI|CMD_RUN_IN_LOAD},
 #endif
 #ifdef __REMOTE_DESKTOP__

@@ -40,6 +40,18 @@
 #define LCD_320x240
 #endif
 
+// DipStick only: the H4 build has no Classic Mode. DipStick draws every screen;
+// the NanoVNA-D graph engine, menus and keypads are not built (see dt_plot.c).
+// Set first: the options below depend on them.
+#ifdef NANOVNA_F303
+#define __DT_ONLY__
+#else
+// DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
+#define __DT_LITE__
+#define DT_LITE_VERSION "Lite 0.10"
+#define __DT_ONLY__
+#endif
+
 // Enable DMA mode for send data to LCD (Need enable HAL_USE_SPI in halconf.h)
 #define __USE_DISPLAY_DMA__
 // LCD or hardware allow change brightness, add menu item for this
@@ -89,7 +101,7 @@
 // Use cache for window function used by FFT (but need FFT_SIZE*sizeof(float) RAM)
 //#define USE_FFT_WINDOW_BUFFER
 // Enable data smooth option
-#ifndef NANOVNA_F303   // Classic-only data smoothing: off in DipStick to fit
+#ifndef __DT_ONLY__   // Classic-only data smoothing: off in DipStick
 #define __USE_SMOOTH__
 #endif
 // Enable optional change digit separator for locales (dot or comma, need for correct work some external software)
@@ -102,16 +114,6 @@
 #endif
 // Add measure module option (allow made some measure calculations on data)
 #define __VNA_MEASURE_MODULE__
-// DipStick only: the H4 build has no Classic Mode. DipStick draws every screen;
-// the NanoVNA-D graph engine, menus and keypads are not built (see dt_plot.c)
-#ifdef NANOVNA_F303
-#define __DT_ONLY__
-#else
-// DipStick Lite for the 2.8" NanoVNA-H: landscape, the stock LCD code and fonts
-#define __DT_LITE__
-#define DT_LITE_VERSION "Lite 0.10"
-#define __DT_ONLY__
-#endif
 // Add Z normalization feature
 //#define __VNA_Z_RENORMALIZATION__
 

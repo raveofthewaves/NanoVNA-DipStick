@@ -9,3 +9,4 @@ python
 TAGS
 .emacs-dirvars
 *png
+__pycache__/

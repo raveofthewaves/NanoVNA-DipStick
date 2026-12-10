@@ -35,3 +35,16 @@
 -draw_menu
 -plot_into_index
 -draw_cell
+
+# Stock-screen and debug commands and data smoothing: not in Lite (the serial
+# console stays: Settings > PC link can send the shell to the board's serial pins)
+-cmd_trace
+-cmd_marker
+-cmd_edelay
+-cmd_s21offset
+-cmd_measure
+-cmd_smooth
+-cmd_color
+-cmd_transform
+-cmd_config
+-cmd_dump
