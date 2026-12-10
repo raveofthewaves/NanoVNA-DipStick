@@ -14,4 +14,5 @@ run() {   # name, extra gcc args...
 }
 run chprintf
 run cal_repair
+run analyzer
 python3 tools/check_argf.py

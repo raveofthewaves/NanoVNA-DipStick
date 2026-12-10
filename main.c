@@ -1205,13 +1205,22 @@ static bool sweep(bool break_on_operation, uint16_t mask)
   int st_delay = DELAY_SWEEP_START;
   int bar_start = 0;
   int interpolation_idx;
+  freq_t prev_freq = 0;
+  bool cal_cached = false;
 
   for (; p_sweep < sweep_points; p_sweep++) {
     freq_t frequency = getFrequency(p_sweep);
     // Need made measure - set frequency
     if (mask & (SWEEP_CH0_MEASURE|SWEEP_CH1_MEASURE)) {
-      delay = set_frequency(frequency);
+      if (frequency != prev_freq) {
+        delay = set_frequency(frequency);
+        prev_freq = frequency;
+        cal_cached = false;
+      } else {
+        delay = DELAY_CHANNEL_CHANGE;
+      }
       interpolation_idx = mask & SWEEP_USE_INTERPOLATION ? -1 : p_sweep;
+      if (interpolation_idx >= 0) cal_cached = false;
     }
     // CH0:REFLECTION, reset and begin measure
     if (mask & SWEEP_CH0_MEASURE) {
@@ -1219,8 +1228,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       DSP_START(delay+st_delay);
       delay = DELAY_CHANNEL_CHANGE;
       // Get calibration data
-      if (mask & SWEEP_APPLY_CALIBRATION)
+      if ((mask & SWEEP_APPLY_CALIBRATION) && !cal_cached) {
         cal_interpolate(interpolation_idx, frequency, c_data);
+        cal_cached = true;
+      }
       //================================================
       // Place some code thats need execute while delay
       //================================================
@@ -1234,8 +1245,10 @@ static bool sweep(bool break_on_operation, uint16_t mask)
       tlv320aic3204_select(1);
       DSP_START(delay+st_delay);
       // Get calibration data, only if not do this in 0 channel wait
-      if ((mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE))
+      if ((mask & SWEEP_APPLY_CALIBRATION) && !(mask & SWEEP_CH0_MEASURE) && !cal_cached) {
         cal_interpolate(interpolation_idx, frequency, c_data);
+        cal_cached = true;
+      }
       //================================================
       // Place some code thats need execute while delay
       //================================================

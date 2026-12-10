@@ -247,6 +247,14 @@ int dt_mode_cycle(int dir) {
 // Analysis of the current sweep
 //------------------------------------------------------------------------------
 static float dt_swr_at(int i) { return swr(i, measured[0][i]); }
+// |G|^2 of the reflection as the SWR sees it (re-referenced to 50 or 75 ohm).
+// SWR rises with |G|, so min, max and the 2:1 crossing (|G|^2 <= 1/9) can be
+// found without a square root or divide per point.
+static float dt_g2_at(int i) {
+  float g[2];
+  dt_rereference(measured[0][i], g);
+  return g[0] * g[0] + g[1] * g[1];
+}
 
 // Frequency where SWR crosses 'level' between points i (inside) and j (outside)
 static freq_t dt_cross(int i, int j, float level) {
@@ -259,13 +267,15 @@ static freq_t dt_cross(int i, int j, float level) {
 }
 
 void dt_analyze(dt_result_t *out) {
-  int n = sweep_points, imin = 0;
-  float smin = INFINITY, smax = 0.0f;
+  int n = sweep_points, imin = 0, imax = 0;
+  float g2_min = INFINITY, g2_max = -1.0f;
   for (int i = 0; i < n; i++) {
-    float s = dt_swr_at(i);
-    if (s < smin) { smin = s; imin = i; }
-    if (s > smax) smax = s;
+    float g2 = dt_g2_at(i);
+    if (g2 < g2_min) { g2_min = g2; imin = i; }
+    if (g2 > g2_max) { g2_max = g2; imax = i; }
   }
+  float smin = dt_swr_at(imin);
+  float smax = dt_swr_at(imax);
   out->flags = DT_VALID;
   out->stamp = 0;                                  // the easter egg lives on the About screen now
   out->swr = smin;
@@ -289,11 +299,11 @@ void dt_analyze(dt_result_t *out) {
         out->f_dip = getFrequency(imin) + (int32_t)(d * (float)getFrequencyStep());
     }
   }
-  if (smin <= DT_SWR_OK) {                           // 2:1 bandwidth around the dip
+  if (smin <= DT_SWR_OK) {                           // 2:1 bandwidth around the dip (|G|^2 <= 1/9)
     int l = imin, r = imin;
     out->flags |= DT_BW_VALID;
-    while (l > 0     && dt_swr_at(l - 1) <= DT_SWR_OK) l--;
-    while (r < n - 1 && dt_swr_at(r + 1) <= DT_SWR_OK) r++;
+    while (l > 0     && dt_g2_at(l - 1) <= (1.0f / 9.0f)) l--;
+    while (r < n - 1 && dt_g2_at(r + 1) <= (1.0f / 9.0f)) r++;
     if (l == 0)     { out->bw_lo = getFrequency(0);     out->flags |= DT_BW_EDGE_LO; }
     else              out->bw_lo = dt_cross(l, l - 1, DT_SWR_OK);
     if (r == n - 1) { out->bw_hi = getFrequency(n - 1); out->flags |= DT_BW_EDGE_HI; }
@@ -487,13 +497,12 @@ int dt_coaxtest_open(dt_cable_t *c) {
   return s;
 }
 
-// Impedance from a reflection, against the 50 ohm calibration load
-static void dt_g2z(float gr, float gi, float *zr, float *zi) {
+// |Z|^2 from a reflection, against the 50 ohm calibration load: |50*(1+G)/(1-G)|^2
+static float dt_zmag2(float gr, float gi) {
   float dr = 1.0f - gr, d = dr * dr + gi * gi;
   if (d < 1e-9f) d = 1e-9f;
-  float nr = 1.0f + gr;                          // (1 + g) / (1 - g)
-  *zr = 50.0f * (nr * dr - gi * gi) / d;
-  *zi = 50.0f * (gi * dr + nr * gi) / d;
+  float nr = 1.0f + gr;
+  return 2500.0f * (nr * nr + gi * gi) / d;
 }
 
 float dt_coaxtest_z0(dt_cable_t *c) {
@@ -505,13 +514,11 @@ float dt_coaxtest_z0(dt_cable_t *c) {
   int k = 0;
   float sum = 0;
   for (int i = 0; i < dt_coax_n && i * dt_coax_stride < sweep_points; i++) {
-    float or_, oi, sr, si;
     int j = i * dt_coax_stride;
-    dt_g2z(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f, &or_, &oi);
-    dt_g2z(measured[0][j][0], measured[0][j][1], &sr, &si);
-    float mo = vna_sqrtf(or_ * or_ + oi * oi), ms = vna_sqrtf(sr * sr + si * si);
-    if (mo < 1e-3f || ms < 0.1f * mo || ms > 10.0f * mo) continue;
-    sum += vna_sqrtf(mo * ms);
+    float mo2 = dt_zmag2(dt_open_g[i][0] / 32000.0f, dt_open_g[i][1] / 32000.0f);
+    float ms2 = dt_zmag2(measured[0][j][0], measured[0][j][1]);
+    if (mo2 < 1e-6f || ms2 < 0.01f * mo2 || ms2 > 100.0f * mo2) continue;
+    sum += vna_sqrtf(vna_sqrtf(mo2 * ms2));
     k++;
   }
   return k >= 5 ? sum / k : 0;
