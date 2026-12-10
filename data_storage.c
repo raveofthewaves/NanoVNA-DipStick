@@ -25,6 +25,12 @@
 
 _Static_assert(sizeof(properties_t) <= SAVE_PROP_CONFIG_SIZE, "calibration must fit its flash slot");
 
+// Where the calibration area starts, as an absolute linker symbol: the linker
+// script checks that its flash regions agree (the two are set separately)
+#define DT_STR_(x) #x
+#define DT_STR(x)  DT_STR_(x)
+__asm__(".global __dt_save_area\n\t.equ __dt_save_area, " DT_STR(SAVE_PROP_CONFIG_ADDR));
+
 uint16_t lastsaveid = 0;
 #if SAVEAREA_MAX >= 8
 #error "Increase checksum_ok type for save more cache slots"

@@ -103,3 +103,10 @@ SECTIONS
 /* DipStick: stop the build if fixed RAM (data, bss, stacks) passes the 32 KB guarantee */
 ASSERT(__heap_base__ - ORIGIN(ram0) <= DT_RAM_GUARANTEED,
        "DipStick: fixed RAM is over 32 KB, the guaranteed RAM on 128 KB-reporting H4s")
+
+/* DipStick: the firmware must end below the calibration area, and flash7 must
+   start where the C code (hardware.h, SAVE_PROP_CONFIG_ADDR) puts it */
+ASSERT(ORIGIN(flash7) == __dt_save_area,
+       "flash7 does not start at SAVE_PROP_CONFIG_ADDR: keep the .ld and hardware.h in step")
+ASSERT(ORIGIN(flash0) + LENGTH(flash0) <= __dt_save_area,
+       "flash0 runs into the calibration area")

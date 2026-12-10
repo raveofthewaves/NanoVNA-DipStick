@@ -11,6 +11,7 @@
 #include <math.h>
 #include <complex.h>
 #include <stddef.h>
+#include "golden.h"
 
 //------------------------------------------------------------------------------
 // Firmware stand-ins
@@ -301,6 +302,7 @@ static void shot(const char *name) {
   char path[256];
   snprintf(path, sizeof path, "out/%02d_%s.ppm", ++shot_n, name);   // screenshots go to ./out
   FILE *f = fopen(path, "wb"); fprintf(f, "P6 %d %d 255\n", SIM_DW, SIM_DH); fwrite(fb, 1, sizeof fb, f); fclose(f);
+  { char gn[64]; snprintf(gn, sizeof gn, "%02d_%s", shot_n, name); golden_add(gn, fb, sizeof fb); }
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
 static void expect_view(int v, int sel) {
@@ -521,7 +523,7 @@ static int dt_sim_fv2(void) {
 }
 #endif
 
-int main(void) {
+int main(int argc, char **argv) {
 #if defined(DT_FV2)
   return dt_sim_fv2();
 #elif defined(DT_V2)
@@ -1171,6 +1173,7 @@ int main(void) {
   dt_build_model();
   expect("saved normally: Calibrated", U.view == V_CAL_DONE && !M.cal_save_bad);
 
+  fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 #endif

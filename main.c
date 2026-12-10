@@ -2962,12 +2962,14 @@ typedef struct {
 #ifdef DT_DEBUG
 VNA_SHELL_FUNCTION(cmd_dtlog);
 VNA_SHELL_FUNCTION(cmd_dtcal);
+VNA_SHELL_FUNCTION(cmd_dtstack);
 #endif
 static const VNAShellCommand commands[] =
 {
 #ifdef DT_DEBUG
     {"dtlog"       , cmd_dtlog       , 0},
     {"dtcal"       , cmd_dtcal       , 0},
+    {"dtstack"     , cmd_dtstack     , 0},
 #endif
     {"scan"        , cmd_scan        , CMD_WAIT_MUTEX|CMD_BREAK_SWEEP},
 #ifdef ENABLE_SCANBIN_COMMAND
@@ -3494,7 +3496,11 @@ int main(void)
 //------------------------------------------------------------------------------
 #include "memstreams.h"
 void lcd_set_rotation(uint8_t r);
+#ifdef __DT_LITE__
+#define DT_LOG_SIZE 1024   // the H has 16 KB of RAM: a smaller log fits beside the stacks
+#else
 #define DT_LOG_SIZE 1536
+#endif
 static char dt_log_buf[DT_LOG_SIZE];
 static uint16_t dt_log_len;
 
@@ -3528,6 +3534,26 @@ VNA_SHELL_FUNCTION(cmd_dtlog)
       streamWrite(shell_stream, (const uint8_t *)VNA_SHELL_NEWLINE_STR, sizeof VNA_SHELL_NEWLINE_STR - 1);
       a = i + 1;
     }
+}
+
+// dtstack: bytes of each stack never used since power-on. Every stack starts
+// filled with 0x55 (ChibiOS CH_DBG_FILL_THREADS, crt0 CRT0_INIT_STACKS) and
+// grows down, so the untouched bytes are the run of 0x55 at its bottom.
+static uint32_t dt_stack_unused(const void *base, uint32_t size) {
+  const uint8_t *p = base;
+  uint32_t n = 0;
+  while (n < size && p[n] == 0x55) n++;
+  return n;
+}
+VNA_SHELL_FUNCTION(cmd_dtstack)
+{
+  (void)argc; (void)argv;
+  extern uint8_t __main_stack_base__[], __main_stack_end__[], __process_stack_base__[], __process_stack_end__[];
+  uint32_t ms = __main_stack_end__ - __main_stack_base__, ps = __process_stack_end__ - __process_stack_base__;
+  shell_printf("sweep thread: %u of %u unused" VNA_SHELL_NEWLINE_STR,
+               (unsigned)dt_stack_unused(waThread1, sizeof waThread1), (unsigned)sizeof waThread1);
+  shell_printf("main thread:  %u of %u unused" VNA_SHELL_NEWLINE_STR, (unsigned)dt_stack_unused(__process_stack_base__, ps), (unsigned)ps);
+  shell_printf("interrupts:   %u of %u unused" VNA_SHELL_NEWLINE_STR, (unsigned)dt_stack_unused(__main_stack_base__, ms), (unsigned)ms);
 }
 
 // dtcal: list the calibration slots; dtcal N: print slot N's error terms as hex
@@ -3568,7 +3594,10 @@ void dt_halt_screen(const char *reason, uint32_t pc, uint32_t lr) {
   int y = 4;
   lcd_printf(4, y, "DIPSTICK STOPPED: %s", reason ? reason : "?"); y += FONT_STR_HEIGHT;
   lcd_printf(4, y, "thread %08x  pc %08x  lr %08x", (uint32_t)chThdGetSelfX(), pc, lr); y += FONT_STR_HEIGHT;
-  lcd_printf(4, y, "cfsr %08x hfsr %08x bfar %08x", SCB->CFSR, SCB->HFSR, SCB->BFAR); y += FONT_STR_HEIGHT + 4;
+#ifdef NANOVNA_F303   // Cortex-M4 fault status registers (the H's Cortex-M0 has none)
+  lcd_printf(4, y, "cfsr %08x hfsr %08x bfar %08x", SCB->CFSR, SCB->HFSR, SCB->BFAR);
+#endif
+  y += FONT_STR_HEIGHT + 4;
   // newest lines that fit, oldest first
   int lines = (LCD_HEIGHT - y) / FONT_STR_HEIGHT, start = dt_log_len, k = 0;
   while (start > 0 && k <= lines) { start--; if (start == 0 || dt_log_buf[start - 1] == '\n') k++; }

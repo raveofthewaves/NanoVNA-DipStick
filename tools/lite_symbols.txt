@@ -1,0 +1,35 @@
+# DipStick Lite symbol contract, checked by tools/check_lite.sh against build/H.elf.
+# "+name": must be in the firmware. "-name": must not be (a removed feature
+# stays removed). One per line; # starts a comment.
+
+# USB commands PC programs use (NanoVNA-Saver, NanoVNA-App, scripts)
++cmd_info
++cmd_version
++cmd_frequencies
++cmd_data
++cmd_sweep
++cmd_scan
++cmd_scan_bin
++cmd_pause
++cmd_resume
++cmd_capture
++cmd_cal
++cmd_save
++cmd_recall
++cmd_reset
++cmd_touchcal
+
+# The Lite screens and the analyzer they share with the H4
++l_render
++l_text
++dt_analyze
++dt_cable_analyze
++dt_coaxtest_z0
++cal_done
++caldata_save
++caldata_verify
+
+# The stock NanoVNA-D graph engine and menus are not built for DipStick
+-draw_menu
+-plot_into_index
+-draw_cell

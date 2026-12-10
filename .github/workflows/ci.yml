@@ -39,7 +39,7 @@ jobs:
           gcc -O1 -w -I../.. -I../../vna_modules -o dt_sim dt_sim.c \
               ../../vna_modules/dt_screens.c ../../vna_modules/dt_gfx.c ../../vna_modules/dt_fonts.c -lm
           mkdir -p out
-          ./dt_sim | tee sim.log
+          ./dt_sim --check h4_golden.txt | tee sim.log
           grep -q "ALL PASSED" sim.log
 
       - name: Run the simulator tests for the NanoVNA V2_2 port (DT_V2)
@@ -65,8 +65,16 @@ jobs:
         run: |
           gcc -O1 -w -o dtl_sim dtl_sim.c -lm
           mkdir -p out_lite
-          ./dtl_sim | tee sim_lite.log
+          ./dtl_sim --check lite_golden.txt | tee sim_lite.log
           grep -q "ALL PASSED" sim_lite.log
+
+      - name: Run the calibration storage tests (H and H4 flash layouts)
+        working-directory: tools/sim
+        run: |
+          gcc -O1 -w -Istub -I../.. -I../../vna_modules -o storage_test storage_test.c -lm
+          gcc -O1 -w -DNANOVNA_F303 -Istub -I../.. -I../../vna_modules -o storage_test_h4 storage_test.c -lm
+          ./storage_test
+          ./storage_test_h4
 
       - name: Build DipStick Lite (NanoVNA-H)
         run: |
@@ -74,7 +82,13 @@ jobs:
           make clean
           make -j"$(nproc)" TARGET=F072
           arm-none-eabi-size build/H.elf
-          echo "- DipStick Lite: $(stat -c %s build/H.bin) bytes (limit 98304)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- DipStick Lite: $(stat -c %s build/H.bin) bytes" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: DipStick Lite size report and symbol contract
+        run: tools/check_lite.sh build/H.elf
+
+      - name: Build DipStick Lite debug image (dtlog, dtstack)
+        run: make -j"$(nproc)" TARGET=F072 DT_DEBUG=1 BUILDDIR=build_dbg
 
       - name: Keep the firmware and screenshots
         uses: actions/upload-artifact@v4

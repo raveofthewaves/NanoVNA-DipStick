@@ -11,6 +11,7 @@
 #include <math.h>
 #include <complex.h>
 #include <stddef.h>
+#include "golden.h"
 
 //------------------------------------------------------------------------------
 // Firmware stand-ins
@@ -331,6 +332,7 @@ static void loop_once(void) { sim_sweep(); dt_ui_draw(REDRAW_PLOT); sim_now += 3
 static void shot(const char *name) {
   char path[256]; snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
   FILE *f = fopen(path, "wb"); fprintf(f, "P6 240 320 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
+  { char gn[64]; snprintf(gn, sizeof gn, "%02d_%s", shot_n, name); golden_add(gn, fb, sizeof fb); }
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
 static void act(void) { operation_requested |= OP_LEVER; dt_ui_input(); loop_once(); }
@@ -351,7 +353,7 @@ static void live_check(const char *name) {
 }
 static void screen(const char *name) { lite_overflow = 0; L.dirty = true; l_render(); shot(name); expect(name, lite_overflow == 0); }
 
-int main(void) {
+int main(int argc, char **argv) {
   printf("DipStick Lite simulator\n");
   dt_ui_start(); loop_once();
   expect("starts on the menu with no calibration", L.view == LV_MENU);
@@ -480,6 +482,7 @@ int main(void) {
     expect("no reading: no battery field", l_bat_pct == -1 && l_bat_w == 0 && ink == 0);
     sim_vbat = 3950;
   }
+  fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }

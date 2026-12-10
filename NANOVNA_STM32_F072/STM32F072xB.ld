@@ -94,3 +94,10 @@ SECTIONS
         *(.calsave)
     } > CALDATA_FLASH
 }
+
+/* DipStick: the firmware must end below the calibration area, and flash7 must
+   start where the C code (hardware.h, SAVE_PROP_CONFIG_ADDR) puts it */
+ASSERT(ORIGIN(flash7) == __dt_save_area,
+       "flash7 does not start at SAVE_PROP_CONFIG_ADDR: keep the .ld and hardware.h in step")
+ASSERT(ORIGIN(flash0) + LENGTH(flash0) <= __dt_save_area,
+       "flash0 runs into the calibration area")
