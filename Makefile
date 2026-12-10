@@ -50,9 +50,13 @@ ifeq ($(USE_LDOPT),)
   USE_LDOPT =
 endif
 
-# Enable this if you want link time optimizations (LTO)
+# Enable this if you want link time optimizations (LTO): on for DipStick Lite
 ifeq ($(USE_LTO),)
+ ifeq ($(TARGET),F303)
   USE_LTO = no
+ else
+  USE_LTO = yes
+ endif
 endif
 
 # If enabled, this option allows to compile the application in THUMB mode.
@@ -293,6 +297,14 @@ include $(RULESPATH)/rules.mk
 ifneq ($(TARGET),F303)
 DT_HOT_SRC = dsp vna_math
 $(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT))
+endif
+
+# DipStick Lite: link-time optimization only for DipStick's own code. ChibiOS
+# (kernel, HAL, USB driver) and usbcfg.c are compiled as before: with LTO on
+# them, a unit with USB plugged in did not start (blank screen, no USB device).
+ifeq ($(USE_LTO),yes)
+NOLTO_SRC = $(filter $(CHIBIOS)/%,$(CSRC)) usbcfg.c
+$(addprefix $(OBJDIR)/,$(addsuffix .o,$(basename $(notdir $(NOLTO_SRC))))): OPT := $(subst -flto,-fno-lto,$(OPT))
 endif
 
 flash: build/$(PROJECT).bin

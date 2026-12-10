@@ -47,7 +47,8 @@ echo "$report"
 
 # Symbol contract
 fails=0
-syms=$($NM "$ELF" | awk '{print $NF}' | sort -u)
+# Names without the compiler's suffixes (l_text.lto_priv.0, l_textf.constprop.0)
+syms=$($NM "$ELF" | awk '{n = $NF; sub(/\..*/, "", n); print n}' | sort -u)
 while read -r line; do
   line=${line%%#*}; line=${line//[[:space:]]/}
   [ -z "$line" ] && continue

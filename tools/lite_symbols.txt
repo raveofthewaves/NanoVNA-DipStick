@@ -1,6 +1,10 @@
 # DipStick Lite symbol contract, checked by tools/check_lite.sh against build/H.elf.
 # "+name": must be in the firmware. "-name": must not be (a removed feature
-# stays removed). One per line; # starts a comment.
+# stays removed). One per line; # starts a comment. Compiler suffixes
+# (.lto_priv.0, .constprop.0, .isra.0) are ignored.
+# With LTO a function with one caller is inlined and has no symbol of its own:
+# only require functions something takes the address of (the USB command
+# table) or that have many callers. The simulators test what the code does.
 
 # USB commands PC programs use (NanoVNA-Saver, NanoVNA-App, scripts)
 +cmd_info
@@ -19,15 +23,13 @@
 +cmd_reset
 +cmd_touchcal
 
-# The Lite screens and the analyzer they share with the H4
+# The Lite screens, calibration and storage
 +l_render
 +l_text
-+dt_analyze
 +dt_cable_analyze
-+dt_coaxtest_z0
 +cal_done
 +caldata_save
-+caldata_verify
++caldata_recall
 
 # The stock NanoVNA-D graph engine and menus are not built for DipStick
 -draw_menu
