@@ -18,7 +18,9 @@ ifeq ($(USE_OPT),)
 USE_OPT = -O2 -fno-inline-small-functions -ggdb -fomit-frame-pointer -falign-functions=16 --specs=nano.specs -fstack-usage -std=c11
 #USE_OPT+=-fstack-protector-strong
  else
-USE_OPT = -O2 -fno-inline-small-functions -ggdb -fomit-frame-pointer -falign-functions=16 --specs=nano.specs -fstack-usage -std=c11
+# DipStick Lite (the H, 128 KB): built for size. What runs per sweep point or
+# per pixel stays at -O2: DT_HOT functions (nanovna.h) and DT_HOT_SRC below.
+USE_OPT = -Os -ggdb -fomit-frame-pointer --specs=nano.specs -fstack-usage -std=c11
  endif
 endif
 # additional options, use math optimisations
@@ -285,6 +287,13 @@ ULIBS = -lm
 
 RULESPATH = $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC
 include $(RULESPATH)/rules.mk
+
+# DipStick Lite: these files stay at -O2 (signal processing, fast maths);
+# the rest is -Os. (lcd.c at -O2 costs 1.6 KB for DMA set-up code: not worth it)
+ifneq ($(TARGET),F303)
+DT_HOT_SRC = dsp vna_math
+$(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT))
+endif
 
 flash: build/$(PROJECT).bin
 	dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/$(PROJECT).bin

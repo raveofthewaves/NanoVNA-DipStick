@@ -107,15 +107,15 @@ static volatile vna_shellcmd_t  shell_function = 0;
 #define ENABLE_SD_CARD_COMMAND
 #endif
 
-static void apply_CH0_error_term(float data[4], float c_data[CAL_TYPE_COUNT][2]);
-static void apply_CH1_error_term(float data[4], float c_data[CAL_TYPE_COUNT][2]);
-static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]);
+DT_HOT static void apply_CH0_error_term(float data[4], float c_data[CAL_TYPE_COUNT][2]);
+DT_HOT static void apply_CH1_error_term(float data[4], float c_data[CAL_TYPE_COUNT][2]);
+DT_HOT static void cal_interpolate(int idx, freq_t f, float data[CAL_TYPE_COUNT][2]);
 
 static uint16_t get_sweep_mask(void);
 static void update_frequencies(void);
 static int  set_frequency(freq_t freq);
 static void set_frequencies(freq_t start, freq_t stop, uint16_t points);
-static bool sweep(bool break_on_operation, uint16_t ch_mask);
+DT_HOT static bool sweep(bool break_on_operation, uint16_t ch_mask);
 static void transform_domain(uint16_t ch_mask);
 
 uint8_t sweep_mode = SWEEP_ENABLE;
@@ -1085,7 +1085,7 @@ volatile uint16_t wait_count = 0;
 // i2s buffer must be 2x size (for process one while next buffer filled by DMA)
 static audio_sample_t rx_buffer[AUDIO_BUFFER_LEN * 2];
 
-void i2s_lld_serve_rx_interrupt(uint32_t flags) {
+DT_HOT void i2s_lld_serve_rx_interrupt(uint32_t flags) {
 //if ((flags & (STM32_DMA_ISR_TCIF|STM32_DMA_ISR_HTIF)) == 0) return;
   uint16_t wait = wait_count;
   if (wait == 0 || chVTGetSystemTimeX() < ready_time) return;
@@ -1154,7 +1154,7 @@ static uint16_t get_sweep_mask(void){
   return ch_mask;
 }
 
-static void applyEDelay(float w, float data[2]) {
+DT_HOT static void applyEDelay(float w, float data[2]) {
   float s, c;
   float real = data[0];
   float imag = data[1];

@@ -20,6 +20,7 @@ typedef uint32_t freq_t;
 typedef uint32_t systime_t;
 #define SWEEP_POINTS_MAX 101
 #define SAVEAREA_MAX 3       // as hardware.h for the H
+#define DT_HOT               // nanovna.h: -O2 in an -Os build
 #define TRACES_MAX 4
 #define LCD_WIDTH 320
 #define LCD_HEIGHT 240

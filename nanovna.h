@@ -21,6 +21,14 @@
 #pragma once
 #include "ch.h"
 
+// Code that runs for every sweep point or every pixel: kept at -O2 when the
+// rest is built for size (-Os, DipStick Lite). No effect on an -O2 build.
+#if defined(__OPTIMIZE_SIZE__) && !defined(__clang__)
+#define DT_HOT __attribute__((optimize("O2")))
+#else
+#define DT_HOT
+#endif
+
 // Define LCD display driver and size
 #if defined(NANOVNA_F303)
 #define LCD_DRIVER_ST7796S

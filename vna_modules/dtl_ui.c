@@ -171,7 +171,7 @@ static int l_width_f(const dt_font_t *f, const char *s) {
 #define L_SWAP(v) ((uint16_t)(((v) >> 8) | ((v) << 8)))
 #define L_RLE_KEEP 16                         // run-length decoders kept between strips
 // Text at x (align: 0 left, 1 centre, 2 right), y = top of the letters
-static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, const char *s) {
+DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t bg, const char *s) {
   const dt_font_t *f = l_font(size, s);
   l_box_t bx = l_font_box(f);
   int w = l_width_f(f, s);
