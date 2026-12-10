@@ -585,6 +585,33 @@ int main(int argc, char **argv) {
   text_cost("12.34", 5); text_cost("HIGH", 4); text_cost("Antenna Check", 2); text_cost("Free and open source (GPL).", 1);
   { char m[128]; snprintf(m, sizeof m, "every character drawn is in its font (missing: \"%s\")", l_missing_ch);
     expect(m, l_missing == 0); }
+  printf("10. 4-shade fonts: l_text draws each pixel's stored shade\n");
+  {
+    const dt_font_t *fs[2] = {&dt_font_smallb, &dt_font_big};
+    const char *test = "AgW6.y";   // (not j or %: ink outside a string's advance is clipped, as before)
+    for (int n = 0; n < 2; n++) {
+      const dt_font_t *f = fs[n];
+      l_box_t bx = l_font_box(f);
+      int bad = 0, seen[4] = {0};
+      for (const char *c = test; *c; c++) {
+        const dt_glyph_t *g = &f->g[(uint8_t)*c - f->first];
+        l_fill(0, 100, L_W, 100, 0);
+        l_text(20, 120, 0, n ? 2 : 0, 0xFFFF, 0, (char[]){*c, 0});
+        for (int row = 0; row < g->h; row++)
+          for (int col = 0; col < g->w; col++) {
+            int p = row * g->w + col, sh = (f->bits[g->off + (p >> 2)] >> (6 - 2 * (p & 3))) & 3, a = sh * 5;
+            seen[sh]++;
+            uint16_t v = (uint16_t)(((31 * a + 7) / 15) << 11 | ((63 * a + 7) / 15) << 5 | ((31 * a + 7) / 15));
+            uint8_t *px = fb[120 + g->yo - bx.top + row][20 + g->xo + col];
+            bad += px[0] != ((v >> 11) & 31) * 255 / 31 || px[1] != ((v >> 5) & 63) * 255 / 63 || px[2] != (v & 31) * 255 / 31;
+          }
+      }
+      char m[96];
+      snprintf(m, sizeof m, "%s font: \"%s\" drawn as stored (%d pixels wrong; shades used %d/%d/%d/%d)",
+               n ? "big" : "small", test, bad, seen[0], seen[1], seen[2], seen[3]);
+      expect(m, f->fmt == DT_FONT_2BIT && bad == 0 && seen[1] && seen[2] && seen[3]);
+    }
+  }
   fails += golden_finish(argc, argv);
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;

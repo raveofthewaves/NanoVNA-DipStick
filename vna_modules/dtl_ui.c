@@ -200,7 +200,7 @@ DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t 
   // Run-length fonts can't jump to a row: each character's decoder (byte,
   // pixel) carries on from where the last strip stopped
   uint16_t rle_i[L_RLE_KEEP], rle_pos[L_RLE_KEEP];
-  if (f->rle) for (int k = 0; k < L_RLE_KEEP; k++) rle_i[k] = rle_pos[k] = 0;
+  if (f->fmt == DT_FONT_RLE) for (int k = 0; k < L_RLE_KEEP; k++) rle_i[k] = rle_pos[k] = 0;
   int rows = SPI_BUFFER_SIZE / w;
   for (int r0 = 0; r0 < bx.h; r0 += rows) {
     int rh = bx.h - r0 < rows ? bx.h - r0 : rows;
@@ -217,15 +217,18 @@ DT_HOT static int l_text(int x, int y, int align, int size, pixel_t fg, pixel_t 
       if (g->w && gr0 < gr1) {
         const uint8_t *d = f->bits + g->off;
         int ox = gx + g->xo, oy = g->yo - bx.top - r0, gw = g->w;
-        if (!f->rle) {
-          // 2 pixels a byte: start straight at the first row in the strip
+        if (f->fmt != DT_FONT_RLE) {
+          // 4 shades, 4 pixels a byte (shade 0..3 -> ramp 0, 5, 10, 15), or
+          // 16 shades, 2 a byte: start straight at the first row in the strip
+          bool two = f->fmt == DT_FONT_2BIT;
           for (int row = gr0; row < gr1; row++) {
             if ((unsigned)(oy + row) >= (unsigned)rh) continue;
             pixel_t *line = buf + (oy + row) * w + ox;
             int pos = row * gw;
             L_COUNT(gw);
             for (int col = 0; col < gw; col++, pos++) {
-              int a = (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4);
+              int a = two ? ((d[pos >> 2] >> (6 - 2 * (pos & 3))) & 3) * 5
+                          : (pos & 1) ? (d[pos >> 1] & 15) : (d[pos >> 1] >> 4);
               if (a && (unsigned)(ox + col) < (unsigned)w) line[col] = ramp[a];
             }
           }

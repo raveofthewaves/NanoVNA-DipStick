@@ -6,7 +6,10 @@
 
 // 7 bytes a character (packed: the H4's dt_glyph_t is padded to 8)
 typedef struct __attribute__((packed)) { uint16_t off; uint8_t w, h; int8_t xo, yo; uint8_t adv; } dt_glyph_t;
-typedef struct { const dt_glyph_t *g; const uint8_t *bits; uint8_t first, last, height, ascent, rle; } dt_font_t;
+// Bitmap formats: 16 shades, 2 pixels a byte; 16-shade runs (shade << 4 | length - 1);
+// 4 shades, 4 pixels a byte. Pixels row by row, high bits first; each character byte-aligned.
+enum { DT_FONT_4BIT, DT_FONT_RLE, DT_FONT_2BIT };
+typedef struct { const dt_glyph_t *g; const uint8_t *bits; uint8_t first, last, height, ascent, fmt; } dt_font_t;
 
 extern const dt_font_t dt_font_smallb;
 extern const dt_font_t dt_font_big;
